@@ -1,6 +1,6 @@
 // 唯一發請求的地方。token 由後端寫進 index.html（只有改東西的請求需要）。
 import type {
-  BlackBoxWindow, ClosePlan, CloseResult, DeviceDetail, EventReport, HistoryWindow, MemoryRelease, MemoryStatus,
+  BlackBoxWindow, ClosePlan, CloseResult, DeviceDetail, DiskIoRange, DiskIoSettings, DiskIoStatus, EventReport, HistoryWindow, MemoryRelease, MemoryStatus,
   ProcessRef, SettingsBody, SettingsPayload, Snapshot, TempCleanResult, TempScan,
 } from "../types";
 
@@ -26,6 +26,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   snapshot: () => request<Snapshot>("/api/snapshot"),
+  diskio: (range: DiskIoRange, signal: AbortSignal) => request<DiskIoStatus>(`/api/diskio?range=${range}`, { signal }),
   history: (seconds: number) => request<HistoryWindow>(`/api/history?seconds=${seconds}`),
   device: (id: string) => request<DeviceDetail>(`/api/device?id=${encodeURIComponent(id)}`),
   events: (days: number) => request<EventReport>(`/api/events?days=${days}`), // 0＝全部
@@ -33,6 +34,13 @@ export const api = {
   settings: () => request<SettingsPayload>("/api/settings"),
   saveSettings: (body: SettingsBody) =>
     request<SettingsPayload>("/api/settings", { method: "PUT", body: JSON.stringify(body) }),
+  async updateDiskIoIgnore(update: (ignore: string[]) => string[]): Promise<DiskIoSettings> {
+    const { unit, interval, closeToTray, bands, colors, mini, diskio } = await api.settings();
+    const saved = await api.saveSettings({
+      unit, interval, closeToTray, bands, colors, mini, diskio: { ...diskio, ignore: update(diskio.ignore) },
+    });
+    return saved.diskio;
+  },
   quit: () => request<{ ok: boolean }>("/api/app/quit", { method: "POST" }),
   // 迷你模式是本體的疊加層視窗：本體顯示它，再把這個主畫面關掉（瀏覽器開的就留著）
   openUi: (mode: "main" | "mini") =>

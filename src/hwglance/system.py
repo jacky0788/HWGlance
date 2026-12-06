@@ -53,9 +53,11 @@ def cache_totals(caches: Iterable[tuple[int, int]]) -> dict[int, int]:
     return dict(sorted(totals.items()))
 
 
-# ---- 每個程式用了多少顯存：Windows 的效能計數器「GPU Process Memory」（工作管理員的「專用 GPU 記憶體」）----
+# ---- 每個程式用了多少顯存：Windows 的效能計數器「GPU Process Memory」----
+# 用 Local Usage（實際放在顯存裡的量），不用 Dedicated Usage（工作管理員的「專用 GPU 記憶體」）：後者連沒放在顯存裡的也算，
+# 2026-11-07 真機 dwm 被算成 24 GB、全部加起來 38 GB，但顯存只有 16 GB、整張卡只用了 11.85 GB（SPEC D34）。
 
-GPU_MEMORY_COUNTER = r"\GPU Process Memory(*)\Dedicated Usage"   # 英文名稱，中文版 Windows 也通用
+GPU_MEMORY_COUNTER = r"\GPU Process Memory(*)\Local Usage"       # 英文名稱，中文版 Windows 也通用
 PDH_MORE_DATA = 0x800007D2
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_COMMAND_LINE_INFORMATION = 60
@@ -122,8 +124,19 @@ def pid_of_instance(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def gpu_memory_per_pid(samples: Iterable[tuple[str, int]]) -> dict[int, int]:
+    """[(計數器實例名稱, 位元組)] → {pid: 位元組}。同一個程式在好幾張顯示卡上時取最多的那張，
+    加起來的話可能比任何一張卡的顯存都大。"""
+    usage: dict[int, int] = {}
+    for name, used in samples:
+        pid = pid_of_instance(name)
+        if pid:
+            usage[pid] = max(usage.get(pid, 0), used, 0)
+    return usage
+
+
 def gpu_memory_by_pid() -> dict[int, int]:
-    """{pid: 專用顯存位元組}。好幾張顯示卡的會加在一起（這台只有一張）。讀不到回傳空的。"""
+    """{pid: 實際放在顯存裡的位元組}。讀不到回傳空的。"""
     if sys.platform != "win32":
         return {}
     pdh = ctypes.windll.pdh
@@ -143,12 +156,7 @@ def gpu_memory_by_pid() -> dict[int, int]:
         if pdh.PdhGetRawCounterArrayW(counter, ctypes.byref(size), ctypes.byref(count), buf) != 0:
             return {}
         items = ctypes.cast(buf, ctypes.POINTER(_PdhRawCounterItem))
-        usage: dict[int, int] = {}
-        for i in range(count.value):
-            pid = pid_of_instance(items[i].szName or "")
-            if pid:
-                usage[pid] = usage.get(pid, 0) + max(0, items[i].RawValue.FirstValue)
-        return usage
+        return gpu_memory_per_pid((items[i].szName or "", items[i].RawValue.FirstValue) for i in range(count.value))
     finally:
         pdh.PdhCloseQuery(query)
 

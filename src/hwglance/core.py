@@ -23,6 +23,9 @@ from pathlib import Path
 
 from . import APP_NAME, instance, paths, system
 from .api.app import create_app
+from .diskio.demo import DemoDiskIo
+from .diskio.monitor import DiskIoMonitor
+from .diskio.windows import WindowsProcessIo
 from .events.service import EventService
 from .logs import streams_to_log
 from .sensors.blackbox import BlackBox, DemoBlackBox
@@ -295,6 +298,17 @@ def run(port: int = DEFAULT_PORT, demo: bool = False, serve_only: bool = False,
         temp = TempCleaner(processes, actions)
     apply_settings(service, store.get())
     store.subscribe(lambda s: apply_settings(service, s))
+    tray = None
+    disk_monitor = None
+    if demo:
+        diskio = DemoDiskIo(settings=lambda: store.get().diskio)
+    else:
+        diskio = disk_monitor = DiskIoMonitor(
+            service, WindowsProcessIo(), paths.data_dir() / "diskio",
+            notify=lambda message, title: tray.notify(message, title) if tray is not None else None,
+            settings=lambda: store.get().diskio,
+        )
+        disk_monitor.start()
     if recorder is not None:
         service.subscribe(recorder.record)
         recorder.start()
@@ -309,7 +323,7 @@ def run(port: int = DEFAULT_PORT, demo: bool = False, serve_only: bool = False,
     if not webview:
         print(NO_WEBVIEW_HINT[0], flush=True)
     window = None if serve_only else Window(port, token=token, webview=webview)
-    fps = mini = tray = None
+    fps = mini = None
     views = Views(window)
 
     def window_closed() -> None:
@@ -343,10 +357,13 @@ def run(port: int = DEFAULT_PORT, demo: bool = False, serve_only: bool = False,
                                ui_commands=window.next_commands if window else None,
                                settings=store, on_quit=quit_event.set, events=events, blackbox=box,
                                mini_info=(lambda: {"fps": fps.status(), "hotkeys": mini.hotkeys})
-                               if mini is not None else None, processes=processes, memory=memory, temp=temp), port)
+                               if mini is not None else None, processes=processes, memory=memory, temp=temp,
+                               diskio=diskio), port)
     server.start()
     if not server.wait_ready():
         service.stop()
+        if disk_monitor is not None:
+            disk_monitor.stop()
         if watch is not None:
             watch.stop()
         if recorder is not None:
@@ -380,6 +397,8 @@ def run(port: int = DEFAULT_PORT, demo: bool = False, serve_only: bool = False,
         if watch is not None:
             watch.stop()
         service.stop()
+        if disk_monitor is not None:
+            disk_monitor.stop()
         if recorder is not None:
             recorder.stop()                           # 讀數停了之後：剩下的寫完、存好
     return 0

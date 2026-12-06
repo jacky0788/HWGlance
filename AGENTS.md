@@ -26,7 +26,15 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/sensors/labels.py`、`thresholds.py` | 英文感測器名稱 → 中文；溫度門檻（正常／偏高／過熱） |
 | `src/hwglance/sensors/history.py`、`service.py` | 最近 10 分鐘的歷史；背景執行緒＋快照快取（硬碟每 10 輪才讀一次） |
 | `src/hwglance/sensors/blackbox.py` | 黑盒子（SPEC D26）：每 2 秒把主要讀數寫進 `data/blackbox/日期.jsonl`（寫檔在自己的執行緒、每 5 秒 fsync、留 7 天）、讀一段時間給事件頁（`GET /api/blackbox`）；`DemoBlackBox` 是示範用、算出來的；`tests/test_blackbox.py` |
+| `src/hwglance/diskio/__init__.py` | SSD 長時間讀寫監控套件（SPEC D37） |
+| `src/hwglance/diskio/tracker.py` | 硬碟與程式的分鐘／每日累計、持續寫入、閒置時段、壽命估計及警示；時間與讀數都由呼叫方提供 |
+| `src/hwglance/diskio/windows.py` | 64 位元 Windows 一次取得程式 I/O 累計，另讀最後輸入時間；顯示名稱沿用顯存排行 |
+| `src/hwglance/diskio/known.py` | 依執行檔名比對新聞案例 |
+| `src/hwglance/diskio/store.py` | 每日記錄存到 `data/diskio/`，寫暫存檔再換名，留 90 天 |
+| `src/hwglance/diskio/monitor.py` | 訂閱硬碟讀數，每 10 秒背景取樣程式、更新快取與通知，定期存檔；`GET /api/diskio` 讀快取 |
+| `src/hwglance/diskio/demo.py` | 用假的計數跑同一套邏輯，提供 30 天示範資料；`tests/test_diskio.py` |
 | `src/hwglance/sensors/guard.py` | 讀取的保險（SPEC D25）：某一類讀失敗或顯示卡驅動報錯 → 停讀那一類（值顯示「—」、畫面上方說明）→ 穩定 1 分鐘後由 `lhm.py` 關掉重開；純邏輯，`tests/test_guard.py` |
+| `src/hwglance/sensors/sanity.py` | 擋掉讀錯的值（SPEC D35）：`service.tick()` 讀完就過一次，後面全部拿到過濾後的值；AMD 的 SVI2 電壓讀到 1.550 V（LHM 拿不到鎖的 bug）沿用上一筆，顯示卡引擎負載（`D3D *`）超出 0～100 太多當讀不到。只擋查得出原因的；純邏輯，`tests/test_sanity.py` |
 | `src/hwglance/api/` | `app.py` 端點（清單在檔案開頭）、`security.py` Host 檢查與 token |
 | `src/hwglance/settings.py` | 設定 `data/settings.json`：單位、更新頻率、關視窗留在系統匣、門檻、卡片顏色（門檻與顏色只存改過的）；壞掉就用預設 |
 | `src/hwglance/core.py` | 本體：服務＋伺服器＋系統匣＋主畫面的視窗控制（`Window`：開、叫到前面、排指令、結束）＋主畫面與迷你模式二選一（`Views`）、套用設定、選埠 |
@@ -39,7 +47,7 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/tempfiles.py` | 暫存資料夾裡被鎖住的檔（SPEC D33）：`TempCleaner`（`scan` 掃超過 1 天的檔、分可以刪／被鎖住／沒權限，鎖住的用 `lockers`（重新啟動管理員）找程式、記進 processes 的 Offers；`clean` 只刪那次掃描的；`boot_delete` 只限使用者自己的暫存）、`delete_safely`（開檔→查真路徑還在暫存裡、不是重新剖析點→對同一個控制代碼標記刪除）、`DemoTemp`；`tests/test_tempfiles.py` |
 | `src/hwglance/instance.py` | 單一執行個體：`data/instance.json`＋`python -m hwglance --activate [--mode mini]` |
 | `src/hwglance/probe.py` | 探測工具（`probe.bat`）：列出讀得到的所有感測器 |
-| `src/hwglance/system.py` | 是不是系統管理員、PawnIO 版本、WebView2 版本（沒有就用瀏覽器開）、CPU 快取大小（Windows API）、佔用顯存的程式（PDH `\GPU Process Memory(*)\Dedicated Usage`＋程式名稱）、畫面上的提醒文字 |
+| `src/hwglance/system.py` | 是不是系統管理員、PawnIO 版本、WebView2 版本（沒有就用瀏覽器開）、CPU 快取大小（Windows API）、佔用顯存的程式（PDH `\GPU Process Memory(*)\Local Usage`＋程式名稱；不要換回 `Dedicated Usage`，會超過顯存容量，SPEC D34）、畫面上的提醒文字 |
 | `src/hwglance/events/` | 事件記錄（SPEC D24）：`reader.py` 讀 Windows 事件記錄（wevtapi，ctypes，唯讀）、`catalog.py` 要讀哪些事件（`WATCHED`）與每種的中文說明、藍屏代碼、建議、`incidents.py` 歸成一件件事（純函式）、`demo.py` 照這台 6～10 月的真實記錄、`service.py` 60 秒快取、`watch.py` 訂閱顯示卡驅動的新錯誤（一報錯就先停讀顯示卡，`core.py` 接到 `guard`）；`tests/test_events.py` |
 | `scripts/fetch_lhm.py` | 從官方 release 取 LHM 0.9.6（比對 SHA-256），解到 `vendor/lhm/`（不進 git） |
 | `scripts/fetch_presentmon.py` | 從官方 release 取 PresentMon 2.6.0 命令列版（比對 GitHub 公布的 SHA-256）＋LICENSE、THIRD_PARTY，放到 `vendor/presentmon/`（不進 git；`setup.bat` 第一次會跑，失敗只是沒有 FPS） |
@@ -81,7 +89,10 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
    事件記錄的欄位（`events/incidents.py` 的 `incident`／`report`）→ `types.ts`；`catalog.WATCHED` 加來源 → 要有對應的規則
    （`test_watched_covers_every_rule` 會擋）；黑盒子記的鍵就是 `normalize.history_values`（改了舊檔照樣讀得到，
    說明寫在每個檔裡），回傳的欄位（`blackbox.summarize`）→ `types.ts` 的 `BlackBoxWindow`；
-   記憶體組成的段（`memory.SEGMENTS`）→ `types.ts` 的 `MemorySegmentKey`、`MemoryBreakdown.tsx` 的 `SEGMENT_COLOR`、`tokens.css` 的 `--mem-*`。
+   記憶體組成的段（`memory.SEGMENTS`）→ `types.ts` 的 `MemorySegmentKey`、`MemoryBreakdown.tsx` 的 `SEGMENT_COLOR`、`tokens.css` 的 `--mem-*`；
+   `/api/diskio` 的欄位 → `types.ts` 的 `DiskIoStatus`；
+   `diskio` 設定欄位 → `settings.py` 的 `DiskIoSettings`／`diskio_from`／`diskio_json`、`api/app.py` 的 `SettingsBody`／`settings_payload`、
+   `types.ts` 的 `DiskIoSettings`／`SettingsPayload`。
 8. commit 不加 AI 署名；repo 自設身分 `HWGlance <jacky0788@users.noreply.github.com>`；使用者說要才 commit。
    遠端是 GitHub **公開** repo `jacky0788/HWGlance`（2026-11-02 重開成公開、MIT；舊的私人 repo 改名 `HWGlance-old`，
    裡面有含真實硬碟序號的舊歷史，待使用者刪掉），使用者說要才 push。公開了：**測試、示範資料不能放真機的序號、路徑**，

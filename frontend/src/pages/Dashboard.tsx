@@ -9,9 +9,11 @@ import { DetailDialog } from "../features/details/DetailDialog";
 import { Overview } from "../features/overview/Overview";
 import { Footer, Notes } from "../features/status/StatusBar";
 import type { Series } from "../lib/useHistory";
-import type { Snapshot } from "../types";
+import type { DiskIoStatus, Snapshot } from "../types";
 
-export function Dashboard({ snap, series, offline }: { snap: Snapshot; series: Series; offline: string | null }) {
+export function Dashboard({ snap, series, offline, diskIo }: {
+  snap: Snapshot; series: Series; offline: string | null; diskIo: DiskIoStatus | null;
+}) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const of = (kind: string) => snap.devices.filter((d) => d.kind === kind);
   const chips = [...of("cpu"), ...of("gpu")];
@@ -35,7 +37,7 @@ export function Dashboard({ snap, series, offline }: { snap: Snapshot; series: S
           {memory.length > 0 ? (
             <div className="space-y-3 min-w-0">{memory.map((d) => <MemoryCard key={d.id} device={d} onOpen={setDetailId} />)}</div>
           ) : null}
-          {drives.length > 0 ? <StorageCard drives={drives} onOpen={setDetailId} /> : null}
+          {drives.length > 0 ? <StorageCard drives={drives} activity={diskIo?.disks} onOpen={setDetailId} /> : null}
         </div>
       </main>
       <Footer snap={snap} />

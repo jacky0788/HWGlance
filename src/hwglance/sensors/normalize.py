@@ -35,6 +35,8 @@ MEDIA = {"nvme": "NVMe", "ssd": "SATA SSD", "hdd": "HDD"}
 
 # Super I/O 空著的腳位常回 -55、127、255 之類的值：超出這個範圍視為沒接
 VALID_TEMP = (-40.0, 125.0)
+FAN_CONTROL_UNRELIABLE = frozenset({"CPU Optional Fan"})
+VRAM_SLACK = 1.05                                       # 顯存讀數最多可以比上限多這麼多（見 possible）
 # 硬碟回報的這兩個是「門檻」，不是讀數
 STORAGE_LIMITS = frozenset({"Warning Temperature", "Critical Temperature"})
 
@@ -78,6 +80,16 @@ def valid_temp(s: RawSensor) -> bool:
 def shown_min(s: RawSensor) -> float | None:
     """LHM 讀到硬碟 SMART 之前是 0，這個 0 會一直留在最低值（2026-10-31 真機）；電腦零件不會到 0°C 以下。"""
     return s.min if s.min is not None and s.min > 0 else None
+
+
+def shown_max(s: RawSensor) -> float | None:
+    """溫度的最高值是 LHM 自己記的：讀錯一次就留到程式關掉，不合理的不顯示（現在的值由 valid_temp 擋）。"""
+    return s.max if s.max is not None and VALID_TEMP[0] < s.max < VALID_TEMP[1] else None
+
+
+def fan_percent(fan_name: str, control: RawSensor | None) -> float | None:
+    """風扇的輸出 %。CPU 副風扇的控制值不準：真機固定 100%，轉速卻跟著 CPU 風扇（SPEC D36）。"""
+    return None if control is None or fan_name in FAN_CONTROL_UNRELIABLE else control.value
 
 
 def short_gpu(name: str) -> str:
@@ -132,7 +144,7 @@ class _Device:
             return None
         band = self.bands.get(role, self.bands["other"])
         t = {"id": s.id, "name": s.name, "label": label(s.type, s.name), "role": role,
-             "value": _round(s.value), "min": _round(shown_min(s)), "max": _round(s.max),
+             "value": _round(s.value), "min": _round(shown_min(s)), "max": _round(shown_max(s)),
              "level": level(s.value, band)}
         self.data["temps"].append(t)
         return t
@@ -169,7 +181,7 @@ class _Device:
             control = _find(hw, "Control", s.name)
             self.data["fans"].append({"id": s.id, "label": label("Fan", s.name), "value": _round(s.value, 0),
                                       "max": _round(s.max, 0), "unit": "RPM",
-                                      "percent": _round(control.value, 0) if control else None})
+                                      "percent": _round(fan_percent(s.name, control), 0)})
 
     def hottest(self) -> dict | None:
         temps = [t for t in self.data["temps"] if t["value"] is not None]
@@ -225,6 +237,14 @@ def _cpu(hw: RawHardware, bands: dict[str, Band]) -> _Device:
     return dev
 
 
+def possible(s: RawSensor | None, limit: float | None) -> RawSensor | None:
+    """顯存的讀數不可能比硬體上限大，比上限大就是讀錯，當成讀不到（不夾成上限：那樣看起來像真的滿了）。
+    留一點餘裕：總量是扣掉保留區的，Windows 數到的可以略多。"""
+    if s is None or s.value is None or limit is None or s.value <= limit * VRAM_SLACK:
+        return s
+    return None
+
+
 def _gpu_role(name: str) -> str:
     if name == "GPU Hot Spot":
         return "gpu_hotspot"
@@ -263,8 +283,8 @@ def _gpu(hw: RawHardware, bands: dict[str, Band]) -> _Device:
         dev.stat("fan", "風扇", max(s.value for s in fans), "RPM", note=note)
     elif controls:
         dev.stat("fan", "風扇", controls[0].value, "%")
-    used = _find(hw, "SmallData", "GPU Memory Used", "D3D Dedicated Memory Used")
     total = _find(hw, "SmallData", "GPU Memory Total")
+    used = possible(_find(hw, "SmallData", "GPU Memory Used", "D3D Dedicated Memory Used"), total and total.value)
     dev.stat("vram", "顯存", used and used.value, "MB", total=total and total.value)
     return dev
 

@@ -8,7 +8,8 @@ from hwglance.sensors.labels import label
 from hwglance.sensors.lhm import (SLOW_TYPES, convert, disks_from_wmi, gpus_from_wmi, nvidia_version, smbios_specs,
                                   update_tree)
 from hwglance.sensors.thresholds import DEFAULTS, Band, level
-from hwglance.system import cache_totals, describe_process, pid_of_instance, process_name
+from hwglance.system import (GPU_MEMORY_COUNTER, cache_totals, describe_process, gpu_memory_per_pid, pid_of_instance,
+                             process_name)
 
 
 def test_labels():
@@ -147,6 +148,19 @@ def test_wmi_rows_become_disk_and_gpu_specs():
                            "DriverDate": "20260722000000.000000-000"}])
     assert gpus["NVIDIA GeForce RTX 5070 Ti"] == {"driver": "610.88", "driverDate": "2026-07-22"}
     assert nvidia_version("32.0.15.7680") == "576.80" and nvidia_version("31.0") == "31.0"
+
+
+def test_gpu_process_memory_is_what_actually_sits_in_vram():
+    """2026-11-07 真機：Dedicated Usage 把 dwm 算成 24 GB、全部加起來 38 GB（顯存只有 16 GB、整張卡用了 11.85 GB），
+    Local Usage 才是實際放在顯存裡的（dwm 1.3 GB、加起來 10 GB）。"""
+    assert GPU_MEMORY_COUNTER.endswith(r"\Local Usage")
+
+
+def test_gpu_process_memory_does_not_add_up_across_cards():
+    gb = 2**30
+    samples = [("pid_7_luid_0x0_0x1_phys_0", 10 * gb), ("pid_7_luid_0x0_0x2_phys_0", 7 * gb),   # 同一個程式在兩張卡上
+               ("pid_8_luid_0x0_0x1_phys_0", gb), ("pid_9_luid_0x0_0x1_phys_0", -1), ("_Total", 99 * gb)]
+    assert gpu_memory_per_pid(samples) == {7: 10 * gb, 8: gb, 9: 0}     # 17 GB 會比任何一張卡都大
 
 
 def test_gpu_process_names():

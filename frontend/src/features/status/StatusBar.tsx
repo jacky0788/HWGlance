@@ -1,10 +1,11 @@
 // 頂端列（名稱、即時監控／事件記錄分頁、權限／驅動狀態）、提醒（為什麼有些溫度讀不到）、底部（更新時間、讀取耗時）。
-import { Activity, FolderLock, PictureInPicture2, ScrollText, Settings, ShieldAlert, TriangleAlert } from "lucide-react";
+import { Activity, FolderLock, HardDrive, PictureInPicture2, ScrollText, Settings, ShieldAlert, TriangleAlert } from "lucide-react";
 import { clockTime } from "../../lib/format";
 import type { EventBadge } from "../events/useEvents";
-import type { Snapshot } from "../../types";
+import type { DiskIoLevel, Snapshot } from "../../types";
+import { DISK_IO_LEVEL } from "../diskio/display";
 
-export type Page = "live" | "events" | "temp";
+export type Page = "live" | "events" | "temp" | "diskio";
 
 function Chip({ ok, children }: { ok: boolean; children: string }) {
   return (
@@ -18,18 +19,20 @@ function Chip({ ok, children }: { ok: boolean; children: string }) {
 const barButton =
   "inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg cursor-pointer";
 
-// 分頁用網址的 #live／#events／#temp 切換（App.tsx 的 usePage），重新整理也還在同一頁
-function PageTabs({ page, badge }: { page: Page; badge: EventBadge | null }) {
+// 分頁用網址切換，重新整理也還在同一頁。
+function PageTabs({ page, badge, diskLevel }: { page: Page; badge: EventBadge | null; diskLevel?: DiskIoLevel }) {
   const tab = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${active ? "bg-surface-2 text-fg font-semibold" : "text-fg-muted hover:text-fg"}`;
+    `inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs whitespace-nowrap sm:gap-1.5 sm:px-2.5 ${active ? "bg-surface-2 text-fg font-semibold" : "text-fg-muted hover:text-fg"}`;
+  const icon = "hidden size-3.5 sm:block";
+  const diskBadge = diskLevel && diskLevel !== "ok" ? DISK_IO_LEVEL[diskLevel] : null;
   return (
-    <nav aria-label="頁面" className="inline-flex rounded-lg border border-line p-0.5">
+    <nav aria-label="頁面" className="inline-flex max-w-full flex-wrap rounded-lg border border-line p-0.5">
       <a href="#live" aria-current={page === "live" ? "page" : undefined} className={tab(page === "live")}>
-        <Activity className="size-3.5" aria-hidden /> 即時監控
+        <Activity className={icon} aria-hidden /> 即時監控
       </a>
       <a href="#events" aria-current={page === "events" ? "page" : undefined} className={tab(page === "events")}
         title={badge?.title}>
-        <ScrollText className="size-3.5" aria-hidden /> 事件記錄
+        <ScrollText className={icon} aria-hidden /> 事件記錄
         {badge ? (
           <span className={`level-${badge.level} rounded-full bg-(--level-soft) px-1.5 font-semibold text-(--level) num`}>
             {badge.count}<span className="sr-only"> 件要注意（最近 7 天）</span>
@@ -37,16 +40,25 @@ function PageTabs({ page, badge }: { page: Page; badge: EventBadge | null }) {
         ) : null}
       </a>
       <a href="#temp" aria-current={page === "temp" ? "page" : undefined} className={tab(page === "temp")}>
-        <FolderLock className="size-3.5" aria-hidden /> 暫存檔
+        <FolderLock className={icon} aria-hidden /> 暫存檔
+      </a>
+      <a href="#diskio" aria-current={page === "diskio" ? "page" : undefined} className={tab(page === "diskio")}>
+        <HardDrive className={icon} aria-hidden /> 硬碟讀寫
+        {diskBadge ? (
+          <span className={`${diskBadge.style} rounded-full bg-(--level-soft) px-1.5 font-semibold text-(--level)`}>
+            {diskBadge.label}
+          </span>
+        ) : null}
       </a>
     </nav>
   );
 }
 
-export function TopBar({ snap, page, badge, onMini, onSettings }: {
+export function TopBar({ snap, page, badge, diskLevel, onMini, onSettings }: {
   snap: Snapshot | null;
   page: Page;
   badge: EventBadge | null;
+  diskLevel?: DiskIoLevel;
   onMini: () => void;
   onSettings: () => void;
 }) {
@@ -60,7 +72,7 @@ export function TopBar({ snap, page, badge, onMini, onSettings }: {
           strokeDasharray="36 75.4" transform="rotate(135 16 16)" strokeLinecap="round" />
       </svg>
       <h1 className="m-0 text-base font-semibold">HWGlance</h1>
-      <PageTabs page={page} badge={badge} />
+      <PageTabs page={page} badge={badge} diskLevel={diskLevel} />
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {source?.kind === "demo" ? <Chip ok={false}>示範資料</Chip> : null}
         {source?.kind === "lhm" ? (

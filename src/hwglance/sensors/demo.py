@@ -28,6 +28,14 @@ DRIVES = (
     ("/hdd/1", "ST20000DM001-3Y3103", 37.0, 2.0, 36.1, 20000.6),
     ("/ssd/2", "CT500MX500SSD1", 37.0, 3.0, 40.4, 500.1),
 )
+DRIVE_IO_RATES = {  # 即時示範的讀取、寫入速度（B/s）
+    "/nvme/5": (210_000, 5_080_000),
+    "/nvme/4": (130_000, 100_000),
+    "/ssd/0": (250_000, 100_000),
+    "/hdd/3": (550_000, 20_000),
+    "/hdd/1": (150_000, 10_000),
+    "/ssd/2": (170_000, 115_000),
+}
 NVME_LIMITS = {"/nvme/5": (71.0, 89.0), "/nvme/4": (74.0, 79.0)}   # 硬碟自己回報的警告／危險溫度
 NVME_HEALTH = {"/nvme/5": (100.0, 5.0, 2.0), "/nvme/4": (100.0, 10.0, 18.0)}   # 備用空間、下限、已用壽命 %
 DRIVE_SMART = {  # (剩餘壽命 %, 總讀取 GB, 總寫入 GB, 通電次數, 通電時數)；None＝這種硬碟沒有
@@ -116,9 +124,9 @@ class DemoSource:
         }
 
     def gpu_processes(self) -> list[dict]:
-        """佔用顯存的程式：照 2026-10-31 這台的樣子（dwm 3 GB 最多），再加一個跟著負載變的 ComfyUI。"""
+        """佔用顯存的程式：照這台的樣子（2026-11-07 的 Local Usage：dwm 約 1.3 GB），再加一個跟著負載變的 ComfyUI。"""
         load = self._v["gpu_load"]
-        procs = [(1300, "桌面視窗管理員（Windows 畫面）", 3048), (25000, "python（ComfyUI\\main.py）", 400 + 7000 * load),
+        procs = [(1300, "桌面視窗管理員（Windows 畫面）", 1360), (25000, "python（ComfyUI\\main.py）", 400 + 7000 * load),
                  (31108, "SnippingTool", 441), (30548, "ChatGPT", 343), (27496, "Edge 瀏覽器", 285),
                  (12416, "檔案總管", 178), (20432, "RazerAppEngine", 114), (8812, "Discord", 64), (4120, "Steam", 22)]
         procs += [(11676, "HWGlance 這個視窗（WebView2）", 322), (32972, "pythonw（-m projecthub） 的視窗（WebView2）", 130)]
@@ -304,6 +312,7 @@ class DemoSource:
             nvme = hid.startswith("/nvme")
             busy = max(0.0, 3 + 20 * self._v["cpu_load"] * (1 if i < 2 else 0.2) + self._noise(2))
             life, read, written, count, hours = DRIVE_SMART[hid]
+            read_rate, write_rate = DRIVE_IO_RATES[hid]
             sensors = [s(hid, "Temperature", 0, "Composite Temperature" if nvme else "Temperature", temp)]
             if nvme:
                 warning, critical = NVME_LIMITS[hid]
@@ -324,8 +333,8 @@ class DemoSource:
                 s(hid, "Load", 51, "Read Activity", busy * 0.3),
                 s(hid, "Load", 52, "Write Activity", busy * 0.7),
                 s(hid, "Load", 53, "Total Activity", busy),
-                s(hid, "Throughput", 54, "Read Rate", busy * 2e6),
-                s(hid, "Throughput", 55, "Write Rate", busy * 5e6),
+                s(hid, "Throughput", 54, "Read Rate", read_rate),
+                s(hid, "Throughput", 55, "Write Rate", write_rate),
             ]
             if nvme:
                 spare, floor, worn = NVME_HEALTH[hid]

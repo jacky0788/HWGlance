@@ -6,7 +6,8 @@ import { Segmented } from "../../components/Segmented";
 import { api, errorMessage } from "../../lib/api";
 import { PRESET_NAMES, applyKindColors, changedColors, swatchHex } from "../../lib/colors";
 import { fromUnit, toUnit } from "../../lib/format";
-import type { MiniSettings, SettingsPayload, Unit } from "../../types";
+import type { Device, MiniSettings, SettingsPayload, Unit } from "../../types";
+import { DiskIoSection, diskIoBody, diskIoDraft } from "./DiskIoSection";
 import { MiniSection } from "./MiniSection";
 
 type Bands = Record<string, [number, number]>;
@@ -50,9 +51,11 @@ function ColorPicker({ name, value, fallback, presets, onChange }: {
   );
 }
 
-export function SettingsDialog({ open, section, onClose }: {
+export function SettingsDialog({ open, section, disks, onDiskSaved, onClose }: {
   open: boolean;
   section?: string; // 打開時捲到哪一段（mini＝迷你模式，從迷你模式的右鍵選單來的）
+  disks: Pick<Device, "id" | "name">[];
+  onDiskSaved: (ignore: string[]) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -63,6 +66,7 @@ export function SettingsDialog({ open, section, onClose }: {
   const [bands, setBands] = useState<Bands>({});
   const [colors, setColors] = useState<Record<string, string>>({});
   const [mini, setMini] = useState<MiniSettings | null>(null);
+  const [diskIo, setDiskIo] = useState<ReturnType<typeof diskIoDraft> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [quitting, setQuitting] = useState(false);
@@ -93,6 +97,7 @@ export function SettingsDialog({ open, section, onClose }: {
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setData(null);
     setError(null);
     api
       .settings()
@@ -106,6 +111,7 @@ export function SettingsDialog({ open, section, onClose }: {
         setBands(s.bands);
         setColors(s.colors);
         setMini(s.mini);
+        setDiskIo(diskIoDraft(s.diskio));
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(errorMessage(e));
@@ -141,8 +147,12 @@ export function SettingsDialog({ open, section, onClose }: {
     }
     setSaving(true);
     try {
-      await api.saveSettings({ unit, interval: refresh, closeToTray, bands, colors, mini: mini ?? data.mini });
+      const saved = await api.saveSettings({
+        unit, interval: refresh, closeToTray, bands, colors, mini: mini ?? data.mini,
+        diskio: diskIo ? diskIoBody(diskIo) : data.diskio,
+      });
       committed.current = changedColors(colors, data.colorDefaults);
+      onDiskSaved(saved.diskio.ignore);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -236,6 +246,7 @@ export function SettingsDialog({ open, section, onClose }: {
 
             <MiniSection value={mini ?? data.mini} defaults={data.miniDefaults} catalog={data.miniCatalog}
               range={data.miniRange} fps={data.fps} hotkeys={data.hotkeys} onChange={setMini} />
+            <DiskIoSection value={diskIo ?? diskIoDraft(data.diskio)} disks={disks} onChange={setDiskIo} />
             {error ? <p role="alert" className="m-0 text-sm text-hot">{error}</p> : null}
           </div>
         )}

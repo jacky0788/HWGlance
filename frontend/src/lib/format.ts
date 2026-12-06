@@ -27,8 +27,9 @@ export function tempExact(v: number | null | undefined, unit: Unit = "C"): strin
   return v == null ? "—" : `${one.format(toUnit(v, unit))}°${unit}`;
 }
 
+// 硬碟容量：LHM 給的是十進位 GB（跟硬碟標示、詳細資訊一樣），換 TB 除以 1000；檔案總管是二進位，數字會少約 9%
 export function size(gb: number): string {
-  return gb >= 1000 ? `${(gb / 1024).toFixed(2)} TB` : `${int.format(gb)} GB`;
+  return gb >= 1000 ? `${(gb / 1000).toFixed(2)} TB` : `${int.format(gb)} GB`;
 }
 
 /** 位元組 → 「820 KB」「12.5 MB」「1.2 GB」（暫存檔頁） */

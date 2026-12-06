@@ -98,8 +98,76 @@ export interface SettingsPayload {
   miniDefaults: MiniSettings;
   miniCatalog: MiniGroup[];
   miniRange: { opacity: [number, number]; scale: [number, number] };
+  diskio: DiskIoSettings;
   fps: string | null; // FPS 讀不到的原因；null＝讀得到
   hotkeys: { keys: string; action: string; ok: boolean }[]; // 迷你模式的全域快速鍵；ok=false 是被別的程式佔用
+}
+
+export interface DiskIoSettings {
+  notify: boolean;
+  diskWarnGB: number;
+  diskHotGB: number;
+  procWarnGB: number;
+  procHotGB: number;
+  tbw: Record<string, number>;
+  ignore: string[];
+}
+
+export type DiskIoRange = '1h' | 'today' | '7d';
+export type DiskIoLevel = 'ok' | 'warn' | 'hot';
+
+export interface DiskIoAmounts {
+  read: number;
+  write: number;
+  activeMinutes: number;
+}
+
+export interface DiskIoStatus {
+  state: 'ok' | 'collecting' | 'unavailable';
+  collectedMinutes: number;
+  notes: string[];
+  updated: number | null;
+  level: DiskIoLevel;
+  disks: {
+    id: string;
+    name: string;
+    media: 'nvme' | 'ssd' | 'hdd' | 'unknown';
+    ssd: boolean;
+    readRate: number | null;
+    writeRate: number | null;
+    windows: Record<DiskIoRange, DiskIoAmounts>;
+    daily: { date: string; read: number; write: number; source: 'smart' | 'counted' }[];
+    life: {
+      percentUsed: number | null;
+      writtenTB: number | null;
+      tbw: number | null;
+      tbwSource: 'user' | 'drive' | 'default' | null;
+      dailyBudgetGB: number | null;
+      avg7dGB: number | null;
+      yearsLeft: number | null;
+    };
+    level: DiskIoLevel | 'collecting';
+    reasons: string[];
+  }[];
+  processes: (DiskIoAmounts & {
+    key: string;
+    name: string;
+    exe: string;
+    pid: number;
+    idleShare: number;
+    level: DiskIoLevel;
+    flags: ('sustained' | 'idle' | 'known' | 'ignored' | 'system')[];
+    known: { title: string; date: string; advice: string } | null;
+    reasons: string[];
+  })[];
+  alerts: {
+    time: number;
+    kind: 'disk' | 'process';
+    id: string;
+    name: string;
+    level: 'warn' | 'hot';
+    text: string;
+  }[];
 }
 
 // 迷你模式（後端 settings.py 的 MiniSettings、mini/items.py 的 catalog）
@@ -124,6 +192,7 @@ export interface SettingsBody {
   bands: Record<string, [number, number]>;
   colors: Record<string, string>;
   mini: MiniSettings;
+  diskio?: DiskIoSettings;
 }
 
 export interface HistoryWindow {

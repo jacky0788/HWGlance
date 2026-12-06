@@ -18,6 +18,13 @@ def frontend_files(*suffixes: str):
     return [f for f in FRONTEND_SRC.rglob("*") if f.suffix in suffixes]
 
 
+def test_disk_size_is_decimal_like_lhm():
+    """LHM 的硬碟容量是十進位 GB：用 1024 換 TB 會跟詳細資訊、檔案總管都對不上（2026-11-07 真機 12.45／12.8／11.6）。"""
+    if FRONTEND_SRC.is_dir():
+        size = (FRONTEND_SRC / "lib" / "format.ts").read_text(encoding="utf-8").split("function size(")[1].split("}")[0]
+        assert "gb / 1000" in size and "1024" not in size
+
+
 def test_bat_files_are_ascii_crlf():
     bats = list(paths.APP_ROOT.glob("*.bat"))
     assert bats, "專案第一層應該有 .bat"

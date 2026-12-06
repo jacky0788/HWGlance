@@ -92,6 +92,83 @@ def mini_from(data: object, *, strict: bool = False) -> MiniSettings:
 
 
 @dataclass(frozen=True)
+class DiskIoSettings:
+    notify: bool = True
+    diskWarnGB: float = 4
+    diskHotGB: float = 20
+    procWarnGB: float = 1
+    procHotGB: float = 10
+    tbw: dict[str, float] = field(default_factory=dict)
+    ignore: tuple[str, ...] = ()
+
+
+def diskio_json(settings: DiskIoSettings, *, changes_only: bool = False) -> dict:
+    base = DiskIoSettings()
+    values = vars(settings)
+    out = {key: value for key, value in values.items()
+           if not changes_only or value != getattr(base, key)}
+    if "ignore" in out:
+        out["ignore"] = list(out["ignore"])
+    return out
+
+
+def diskio_from(data: object, *, strict: bool = False) -> DiskIoSettings:
+    def bad(label: str) -> None:
+        if strict:
+            raise ValueError(f"硬碟讀寫設定不合理：{label}")
+
+    def valid(value: object, low: float, high: float) -> bool:
+        return type(value) in (int, float) and low <= value <= high
+
+    base = DiskIoSettings()
+    if not isinstance(data, dict):
+        bad("設定格式")
+        return base
+    out = {}
+    notify = data.get("notify", base.notify)
+    if isinstance(notify, bool):
+        out["notify"] = notify
+    else:
+        bad("通知開關")
+    for prefix, low in (("disk", 0.5), ("proc", 0.1)):
+        warn, hot = prefix + "WarnGB", prefix + "HotGB"
+        for key in (warn, hot):
+            default = getattr(base, key)
+            value = data.get(key, default)
+            if not valid(value, low, 1000):
+                bad(f"{key} 須在 {low:g}～1000 GB")
+                value = default
+            out[key] = value
+        if out[hot] < out[warn]:
+            bad("警告門檻須大於或等於注意門檻")
+            out[warn], out[hot] = getattr(base, warn), getattr(base, hot)
+    tbw = data.get("tbw", {})
+    if not isinstance(tbw, dict):
+        bad("TBW 格式")
+        tbw = {}
+    out["tbw"] = {}
+    for key, value in tbw.items():
+        if isinstance(key, str) and key and valid(value, 10, 100000):
+            out["tbw"][key] = value
+        else:
+            bad("TBW 須在 10～100000 TB")
+    ignore = data.get("ignore", [])
+    if not isinstance(ignore, list):
+        bad("不提醒清單格式")
+        ignore = []
+    names = {}
+    for name in ignore:
+        if isinstance(name, str) and 0 < len(name.strip().lower()) <= 260 and not set(name) & set("/\\\x00"):
+            names[name.strip().lower()] = None
+        else:
+            bad("不提醒清單須填執行檔名，每個最多 260 字")
+    if len(names) > 100:
+        bad("不提醒清單最多 100 個程式")
+    out["ignore"] = tuple(list(names)[:100])
+    return DiskIoSettings(**out)
+
+
+@dataclass(frozen=True)
 class Settings:
     unit: str = "C"
     interval: int = 1
@@ -101,6 +178,7 @@ class Settings:
     mini_lock_hint_shown: bool = False                                   # 「迷你模式已鎖定」的提示顯示過了沒
     colors: dict[str, str] = field(default_factory=dict)                 # 只放改過的
     mini: MiniSettings = field(default_factory=MiniSettings)
+    diskio: DiskIoSettings = field(default_factory=DiskIoSettings)
 
     def merged_bands(self) -> dict[str, Band]:
         out = dict(DEFAULTS)
@@ -160,7 +238,8 @@ def parse(data: object) -> Settings:
     colors = color_changes(data["colors"]) if isinstance(data.get("colors"), dict) else {}
     mini = mini_from(data["mini"]) if "mini" in data else MiniSettings()
     return Settings(unit=unit, interval=interval, close_to_tray=close, bands=only_changes(bands),
-                    tray_hint_shown=hint, mini_lock_hint_shown=lock_hint, colors=colors, mini=mini)
+                    tray_hint_shown=hint, mini_lock_hint_shown=lock_hint, colors=colors, mini=mini,
+                    diskio=diskio_from(data.get("diskio", {})))
 
 
 def to_json(s: Settings) -> dict:
@@ -170,6 +249,8 @@ def to_json(s: Settings) -> dict:
            "colors": dict(s.colors)}
     if s.mini != MiniSettings():                          # 跟預設一樣就不存：之後改預設，沒動過的人會跟著變
         out["mini"] = mini_json(s.mini)
+    if diskio := diskio_json(s.diskio, changes_only=True):
+        out["diskio"] = diskio
     return out
 
 
@@ -211,6 +292,8 @@ class SettingsStore:
             changes["colors"] = color_changes(changes["colors"])
         if "mini" in changes and not isinstance(changes["mini"], MiniSettings):
             changes["mini"] = mini_from(changes["mini"], strict=True)
+        if "diskio" in changes and not isinstance(changes["diskio"], DiskIoSettings):
+            changes["diskio"] = diskio_from(changes["diskio"], strict=True)
         if "unit" in changes and changes["unit"] not in UNITS:
             raise ValueError(f"溫度單位只能是 {'、'.join(UNITS)}")
         if "interval" in changes and changes["interval"] not in INTERVALS:

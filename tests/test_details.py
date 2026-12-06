@@ -51,6 +51,9 @@ def test_gpu_lists_engines_vram_fans_and_driver():
                                                        "note": "顯存不夠時借用系統記憶體的量"}
     assert len(section(d, "風扇")["table"]["rows"]) == 2
     assert rows(section(d, "PCIe 傳輸"))["接收"]["unit"] in ("KB/s", "MB/s")
+    assert "溢位" in section(d, "PCIe 傳輸")["note"]                           # 超過 4 GiB/s 擋不到，只能寫明
+    power = rows(section(d, "功耗與電壓"))
+    assert "瞬間超過 100%" in power["功耗佔額定"]["note"] and "整卡功耗佔額定" in power
     assert all(s["title"] != "其他讀數" for s in d["sections"])               # 其他 D3D 引擎不列
 
 
@@ -71,6 +74,69 @@ def test_gpu_memory_users_only_over_100_mb():
     none = device_details(tree, normalize(tree), "/gpu-nvidia/0", {}, [{"pid": 1, "name": "x", "bytes": 5}])
     assert "目前沒有程式超過" in section(none, "顯存被誰佔用")["note"] and "ranking" not in section(none, "顯存被誰佔用")
     assert "顯存被誰佔用" not in [s["title"] for s in build("/gpu-nvidia/0")["sections"]]   # 查不到就不列
+
+
+def test_memory_user_over_the_whole_card_is_not_listed():
+    """同一張卡上不可能有程式用得比整張卡還多：這種數字不是實際佔用，不列（長條也不能夾成滿的假裝沒事）。"""
+    demo = DemoSource(seed=1)
+    tree = demo.read()
+    procs = [{"pid": 1, "name": "假的", "bytes": 26 * 2**30}, {"pid": 2, "name": "真的", "bytes": 2 * 2**30}]
+    d = device_details(tree, normalize(tree), "/gpu-nvidia/0", {}, procs)
+    assert [r["label"] for r in section(d, "顯存被誰佔用")["ranking"]["items"]] == ["真的"]
+
+
+def test_vram_reading_over_the_card_is_treated_as_unreadable():
+    demo = DemoSource(seed=1)
+    tree = demo.read()
+    gpu = next(hw for hw in tree if hw.id == "/gpu-nvidia/0")
+    wrong = {("SmallData", "GPU Memory Used"): 26000.0, ("SmallData", "GPU Memory Free"): 26000.0,
+             ("SmallData", "D3D Dedicated Memory Used"): 26000.0, ("Load", "GPU Memory"): 160.0}
+    for s in gpu.sensors:
+        s.value = wrong.get((s.type, s.name), s.value)
+    snap = normalize(tree)
+    card = next(x for x in snap["devices"] if x["id"] == "/gpu-nvidia/0")
+    assert "vram" not in [s["key"] for s in card["stats"]]              # 不是夾成 16 GB：那樣看起來像真的滿了
+    shown = rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
+    assert set(shown) == {"借用的系統記憶體"}                             # 這一項本來就不是顯存，不受總量限制
+    others = [r["label"] for s in device_details(tree, snap, "/gpu-nvidia/0", {})["sections"]
+              if s["title"] == "其他讀數" for r in s.get("rows", [])]
+    assert not any("Memory" in x or "顯存" in x for x in others)         # 讀錯的也不會跑到「其他讀數」
+
+
+def test_vram_near_full_still_shows():
+    demo = DemoSource(seed=1)
+    tree = demo.read()
+    gpu = next(hw for hw in tree if hw.id == "/gpu-nvidia/0")
+    for s in gpu.sensors:
+        if s.name in ("GPU Memory Used", "D3D Dedicated Memory Used"):
+            s.value = 16303.0 if s.name == "GPU Memory Used" else 16384.0   # 總量是扣掉保留區的，Windows 數到的可以略多
+    snap = normalize(tree)
+    card = next(x for x in snap["devices"] if x["id"] == "/gpu-nvidia/0")
+    assert next(s for s in card["stats"] if s["key"] == "vram")["value"] == 16303
+    assert "程式用掉的顯存" in rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
+
+
+def test_cpu_optional_fan_shows_no_percent():
+    """真機控制值固定 100%，轉速卻跟著 CPU 風扇（65% 時 1424 RPM），這個 % 不準（SPEC D36）。"""
+    d = build("/motherboard")
+    cells = {r["label"]: r["cells"] for r in section(d, "風扇")["table"]["rows"]}
+    assert cells["CPU 副風扇"][0] > 0 and cells["CPU 副風扇"][1] is None
+    assert cells["CPU 風扇"][1] is not None
+
+
+def test_disk_busy_note_explains_read_can_exceed_total():
+    assert "看「忙碌」" in section(build("/nvme/5"), "讀寫")["note"]        # 真機：忙碌 38%、讀取忙碌 100%
+
+
+def test_impossible_temperature_peak_is_not_shown():
+    demo = DemoSource(seed=1)
+    tree = demo.read()
+    core = next(s for hw in tree if hw.id == "/gpu-nvidia/0" for s in hw.sensors if s.name == "GPU Core")
+    core.max = 255.0
+    snap = normalize(tree)
+    gpu = next(x for x in snap["devices"] if x["id"] == "/gpu-nvidia/0")
+    assert next(t for t in gpu["temps"] if t["name"] == "GPU Core")["max"] is None
+    assert rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "溫度"))["核心"]["max"] is None
 
 
 def test_sections_say_what_they_measure():

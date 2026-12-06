@@ -6,6 +6,7 @@
     GET  /api/device?id=        一個硬體的詳細資訊（規格＋所有讀數，分段、中文；sensors/details.py）
     GET  /api/events?days=      硬體相關的 Windows 事件（當機、顯示卡、硬碟…）歸成一件件事；days=0 是全部（events/）
     GET  /api/blackbox?start=&end=  黑盒子：那段時間每 2 秒的主要讀數（最多 6 小時，sensors/blackbox.py）
+    GET  /api/diskio?range=     硬碟讀寫與程式排行（1h／today／7d，diskio/）
     GET  /api/status            程式資訊（--activate 用來確認是不是自己）
     GET  /api/settings          設定＋預設值與名稱（設定頁用）
     PUT  /api/settings          存設定（要 token），下一輪讀數就生效
@@ -31,6 +32,7 @@ import os
 import secrets
 import time
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -38,6 +40,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import APP_NAME, __version__, paths
+from ..diskio.tracker import empty_status
 from ..events.service import EventService
 from ..sensors.blackbox import BlackBox, DemoBlackBox
 from ..sensors.service import SensorService
@@ -45,7 +48,7 @@ from ..sensors.thresholds import DEFAULTS, LABELS, cpu_band
 from ..mini.items import catalog
 from ..processes import ProcessError
 from ..settings import (BAND_RANGE, COLOR_DEFAULTS, COLOR_LABELS, COLOR_PRESETS, INTERVALS, MINI_OPACITY, MINI_SCALE,
-                        MiniSettings, Settings, SettingsStore, mini_json)
+                        MiniSettings, Settings, SettingsStore, diskio_json, mini_json)
 from . import security
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -86,6 +89,7 @@ class SettingsBody(BaseModel):
     bands: dict[str, tuple[float, float]]
     colors: dict[str, str] | None = None      # 沒帶就不改（舊版介面存檔時不會把顏色洗掉）
     mini: dict | None = None                  # 同上
+    diskio: dict | None = None                # 同上
 
 
 def settings_payload(s: Settings, tjmax: float | None = None, mini: dict | None = None) -> dict:
@@ -114,6 +118,7 @@ def settings_payload(s: Settings, tjmax: float | None = None, mini: dict | None 
         "miniDefaults": mini_json(MiniSettings()),
         "miniCatalog": catalog(),
         "miniRange": {"opacity": list(MINI_OPACITY), "scale": list(MINI_SCALE)},
+        "diskio": diskio_json(s.diskio),
         "fps": mini.get("fps"),
         "hotkeys": mini.get("hotkeys", []),
     }
@@ -128,7 +133,7 @@ def create_app(service: SensorService, token: str | None = None,
                blackbox: BlackBox | DemoBlackBox | None = None,
                mini_info: Callable[[], dict] | None = None,
                processes=None, memory=None, temp=None,
-               allowed_hosts: frozenset[str] = security.LOCAL_HOSTS) -> FastAPI:
+               allowed_hosts: frozenset[str] = security.LOCAL_HOSTS, diskio=None) -> FastAPI:
     """processes：processes.WindowsProcesses（真的）或 DemoProcesses（示範資料一定要用這個）；None＝不能關程式。
     memory：memory.MemoryTool（真的）或 DemoMemory（示範資料一定要用這個）；None＝沒有記憶體組成與釋放。
     temp：tempfiles.TempCleaner（真的）或 DemoTemp（示範資料一定要用這個）；None＝沒有清暫存資料夾。"""
@@ -236,6 +241,10 @@ def create_app(service: SensorService, token: str | None = None,
         return {"app": APP_NAME, "version": __version__, "pid": os.getpid(), "state": snap["state"],
                 "source": snap["source"], "canOpenWindow": open_ui is not None}
 
+    @app.get("/api/diskio")
+    def diskio_status(range: Literal["1h", "today", "7d"] = "1h") -> JSONResponse:
+        return JSONResponse(diskio.status(range) if diskio is not None else empty_status(), headers=NO_STORE)
+
     def mini_state() -> dict | None:
         return mini_info() if mini_info is not None else None
 
@@ -254,6 +263,8 @@ def create_app(service: SensorService, token: str | None = None,
             changes["colors"] = body.colors
         if body.mini is not None:
             changes["mini"] = body.mini
+        if body.diskio is not None:
+            changes["diskio"] = body.diskio
         try:
             saved = store.update(**changes)
         except ValueError as e:

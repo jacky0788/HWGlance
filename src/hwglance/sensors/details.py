@@ -19,7 +19,8 @@ from collections.abc import Callable, Iterable
 
 from .labels import label
 from .model import RawHardware, RawSensor
-from .normalize import CPU_HEADLINE, DISTANCE, STORAGE_HEADLINE, cpu_tjmax, shown_min, valid_temp
+from .normalize import (CPU_HEADLINE, DISTANCE, STORAGE_HEADLINE, VRAM_SLACK, cpu_tjmax, fan_percent, possible, shown_max,
+                        shown_min, valid_temp)
 
 UNITS = {"Voltage": "V", "Current": "A", "Power": "W", "Clock": "MHz", "Load": "%", "Frequency": "Hz", "Fan": "RPM",
          "Flow": "L/h", "Control": "%", "Level": "%", "Data": "GB", "SmallData": "MB", "Throughput": "B/s",
@@ -30,6 +31,9 @@ MEASURES = {"Temperature": "temp", "Load": "load", "Clock": "clock", "Power": "p
             "Current": "power", "Energy": "power", "Fan": "fan", "Control": "fan", "Flow": "fan", "Data": "data",
             "SmallData": "data", "Throughput": "flow"}   # 感測器種類 → 量的是什麼（「其他讀數」每一行用）
 MEDIA_NAMES = {"nvme": "NVMe SSD", "ssd": "SATA SSD", "hdd": "機械硬碟"}
+DISK_BUSY_NOTE = "讀取、寫入忙碌把同時排隊的時間加在一起，排隊多時會比「忙碌」高；硬碟忙不忙看「忙碌」"
+PCIE_NOTE = "顯示卡跟主機板之間的資料量"
+PCIE_NOTE_NVIDIA = PCIE_NOTE + "；超過約 4.3 GB/s 時讀取程式庫會溢位，數字會比實際小"   # LHM 0.9.6：uint 的 KB/s × 1024
 PROCESS_MIN_BYTES = 100 * 2**20               # 顯存被誰佔用：只列超過 100 MB 的程式（使用者 2026-10-31）
 HEALTH_NAMES = {"healthy": "良好", "warning": "警告", "unhealthy": "不良"}
 
@@ -115,7 +119,7 @@ def _temp(s: RawSensor | None, title: str | None, levels: dict[str, str], note: 
     if s is None or not valid_temp(s):
         return None
     row = {"label": title or label("Temperature", s.name), "value": _round(s.value, 1), "unit": "°C", "temp": True,
-           "min": _round(shown_min(s), 1), "max": _round(s.max, 1)}
+           "min": _round(shown_min(s), 1), "max": _round(shown_max(s), 1)}
     if s.id in levels:
         row["level"] = levels[s.id]
     if note:
@@ -203,7 +207,7 @@ def _fan_table(p: _Picker) -> dict | None:
         unplugged = (f.value or 0) <= 0 and (f.max or 0) <= 0
         status = "沒接" if unplugged else "停轉" if (f.value or 0) <= 0 else ""
         rows.append({"label": label("Fan", f.name),
-                     "cells": [_round(f.value, 0), None if unplugged or c is None else _round(c.value, 0), status]})
+                     "cells": [_round(f.value, 0), None if unplugged else _round(fan_percent(f.name, c), 0), status]})
     for name, c in controls.items():                  # 只有輸出、沒有轉速的
         rows.append({"label": label("Fan", name), "cells": [None, _round(c.value, 0), ""]})
     if not rows:
@@ -319,18 +323,23 @@ def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
     loads = [_reading(p.one("Load", "GPU Core"), "核心負載")]
     bars = {"label": "各部分", "unit": "%", "max": 100, "items": engines}
     clocks = [_reading(p.one("Clock", "GPU Core"), "核心時脈"), _reading(p.one("Clock", "GPU Memory"), "顯存時脈")]
-    vram = [_reading(p.one("SmallData", "GPU Memory Used"), "已用"), _reading(p.one("SmallData", "GPU Memory Free"), "可用"),
-            _reading(p.one("Load", "GPU Memory"), "使用率"),
-            _reading(p.one("SmallData", "D3D Dedicated Memory Used"), "程式用掉的顯存", "Windows 統計各程式用掉的顯存"),
+    capacity = total.value if total is not None and total.value else None      # 顯存容量（MB）
+    vram = [_reading(possible(p.one("SmallData", "GPU Memory Used"), capacity), "已用"),
+            _reading(possible(p.one("SmallData", "GPU Memory Free"), capacity), "可用"),
+            _reading(possible(p.one("Load", "GPU Memory"), 100), "使用率"),
+            _reading(possible(p.one("SmallData", "D3D Dedicated Memory Used"), capacity), "程式用掉的顯存",
+                     "Windows 統計各程式用掉的顯存"),
             _reading(p.one("SmallData", "D3D Shared Memory Used"), "借用的系統記憶體", "顯存不夠時借用系統記憶體的量")]
     power = [_reading(p.one("Power", "GPU Package", "GPU Power"), "功耗"),
-             _reading(p.one("Load", "GPU Power"), "功耗佔上限", "目前功耗是功耗上限的幾 %"),
-             _reading(p.one("Load", "GPU Board Power"), "整卡功耗佔上限"),
+             _reading(p.one("Load", "GPU Power"), "功耗佔額定", "目前功耗是額定功耗的幾 %，瞬間超過 100% 是正常的"),
+             _reading(p.one("Load", "GPU Board Power"), "整卡功耗佔額定"),
              _reading(p.one("Voltage", "GPU Core Voltage", "GPU Core"), "核心電壓")]
     users = None
     if specs.get("gpuProcesses") is not None:              # 只有服務查得到時才有（device_details 的 procs）
         big = [x for x in specs["gpuProcesses"] if x["bytes"] >= PROCESS_MIN_BYTES]
-        whole = total.value * 2**20 if total is not None and total.value else max((x["bytes"] for x in big), default=0)
+        if capacity:                                       # 比整張卡還多的不是實際佔用（別張卡上的、計數器出錯）
+            big = [x for x in big if x["bytes"] <= capacity * VRAM_SLACK * 2**20]
+        whole = capacity * 2**20 if capacity else max((x["bytes"] for x in big), default=0)
         items = [{"label": x["name"], "note": f'PID {x["pid"]}', **dict(zip(("value", "unit"), _bytes(x["bytes"]))),
                   "share": round(min(1.0, x["bytes"] / whole), 3),
                   # 「關閉」按鈕用（processes.py）：pid＋啟動時間才認得出同一個程式；查不到啟動時間、系統程式不給關
@@ -340,10 +349,11 @@ def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
         ranking = None
         if items:   # 跟讀數長得不一樣：名次＋佔總顯存的長條（使用者 2026-11-01 說會跟其他讀數混在一起）
             ranking = {"items": items}
-            if total is not None and total.value:
+            if capacity:
                 value, unit = _bytes(whole)
                 ranking["total"] = {"value": value, "unit": unit}
-        note = "Windows 統計各程式用掉的專用顯存（跟工作管理員一樣），只列超過 100 MB 的；系統程式沒有「關閉」"
+        note = ("Windows 統計各程式實際放在顯存裡的量，只列超過 100 MB 的；工作管理員的數字連沒放在顯存裡的也算，"
+                "會比這裡大。加起來比「已用」少，差的部分 Windows 沒有算到程式頭上；系統程式沒有「關閉」")
         users = _section("顯存被誰佔用", (), note if items else note + "；目前沒有程式超過", measure="data",
                          ranking=ranking, keep=True)
     fans = _fan_table(p)
@@ -355,7 +365,7 @@ def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
             _section("時脈", clocks, measure="clock"), _section("顯存", vram, measure="data"), users,
             _section("功耗與電壓", power, measure="power"),
             _section("風扇", (), "溫度低時風扇會停轉（零轉速模式），是正常的" if stopped else None, measure="fan", table=fans),
-            _section("PCIe 傳輸", pcie, "顯示卡跟主機板之間的資料量", measure="flow"), _others(p, levels)]
+            _section("PCIe 傳輸", pcie, PCIE_NOTE_NVIDIA if hw.type == "GpuNvidia" else PCIE_NOTE, measure="flow"), _others(p, levels)]
 
 
 def _board(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: dict,
@@ -453,7 +463,7 @@ def _storage(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs
                 _reading(p.one("Load", "Total Activity"), "忙碌", "有多少時間在讀寫"),
                 _reading(p.one("Load", "Read Activity"), "讀取忙碌"), _reading(p.one("Load", "Write Activity"), "寫入忙碌")]
     return [_section("規格", spec), _section("健康", health), _section("溫度", temps, "硬碟每 10 秒讀一次", measure="temp"),
-            _section("空間", space, measure="data"), _section("讀寫", activity, measure="flow"), _others(p, levels)]
+            _section("空間", space, measure="data"), _section("讀寫", activity, DISK_BUSY_NOTE, measure="flow"), _others(p, levels)]
 
 
 def _generic(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: dict,

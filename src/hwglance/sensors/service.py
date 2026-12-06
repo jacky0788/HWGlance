@@ -13,10 +13,12 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .. import system
+from ..diskio.tracker import DiskReading
 from .details import device_details
 from .history import History
 from .model import RawHardware
-from .normalize import cpu_tjmax, history_values, normalize
+from .normalize import MEDIA, cpu_tjmax, history_values, normalize
+from .sanity import Sanity
 from .thresholds import Band
 
 
@@ -49,6 +51,7 @@ class SensorService:
         self.prefs: dict = {"unit": "C", "colors": {}}   # 原樣放進快照，給前端決定怎麼顯示
         self._listeners: list[Callable[[dict], None]] = []
         self.history = History(max(10, round(history_seconds / interval)))
+        self._sanity = Sanity()
         self._env = env
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -76,6 +79,22 @@ class SensorService:
         with self._lock:
             tree = self._raw
         return [hw.to_dict() for hw in tree]
+
+    def storage_readings(self) -> list[DiskReading]:
+        """只讀最後一輪的硬碟感測值，供讀寫監控累計。"""
+        with self._lock:
+            tree = self._raw
+        out = []
+        for hw in tree:
+            if hw.type != "Storage":
+                continue
+            media = hw.id.strip("/").split("/")[0]
+            values = {s.name: s.value for s in hw.sensors if s.value is not None and 0 <= s.value < float("inf")}
+            out.append(DiskReading(hw.id, hw.name, media if media in MEDIA else "unknown",
+                                   values.get("Read Rate"), values.get("Write Rate"), values.get("Data Read"),
+                                   values.get("Data Written"), values.get("Percentage Used"),
+                                   values.get("Life"), values.get("Total Space")))
+        return out
 
     def details(self, device_id: str) -> dict | None:
         """點硬體跳出的詳細資訊（details.py）；用最近一輪的讀數與開啟時讀的規格，不會多讀硬體。
@@ -180,7 +199,7 @@ class SensorService:
                 traceback.print_exc()
 
     def tick(self) -> None:
-        """讀一輪：更新 → 讀樹 → 整理 → 記歷史 → 換掉快照。讀失敗就保留上一份快照。"""
+        """讀一輪：更新 → 讀樹 → 擋掉讀錯的 → 整理 → 記歷史 → 換掉快照。讀失敗就保留上一份快照。"""
         slow = self._ticks % self.slow_every == 0
         self._ticks += 1
         started = time.perf_counter()
@@ -196,6 +215,7 @@ class SensorService:
             return
         took_ms = (time.perf_counter() - started) * 1000
         self._error = None
+        self._sanity.clean(tree)                     # 讀錯的值在這裡擋掉，後面全部拿到的都是過濾後的（sanity.py）
         snap = normalize(tree, self.bands)
         now = time.time()
         snap.update(seq=self._ticks, time=round(now, 3), interval=self.interval, state=self._state,
