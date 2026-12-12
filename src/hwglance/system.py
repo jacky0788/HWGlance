@@ -69,7 +69,11 @@ KNOWN_PROGRAMS = {
     "csrss": "Windows 子系統", "shellexperiencehost": "Windows 介面（通知、工作列）",
     "cefviewwing": "StreamDock 的介面", "razerappengine": "Razer Synapse", "snippingtool": "剪取工具",
 }
-SCRIPT_HOSTS = frozenset({"python", "pythonw", "node", "java", "javaw", "dotnet", "electron"})
+SCRIPT_HOSTS = frozenset({"python", "pythonw", "node", "java", "javaw", "dotnet", "electron",
+                          "powershell", "pwsh", "cmd", "wscript", "cscript"})
+# 命令列裡的腳本檔：一個參數裡可能還有別的字（powershell -Command "& 'D:\x\run.ps1' -Auto"），只取路徑那段。
+# PowerShell、cmd 是 2026-12-13 加的：排程跑的備份腳本整批寫了 10 GB，畫面只寫「powershell」看不出是哪支。
+SCRIPT_FILE = re.compile(r"[^\s'\"&;]+\.(?:py|pyw|js|mjs|cjs|jar|ps1|psm1|bat|cmd|vbs|wsf)(?=$|[\s'\";])", re.I)
 
 
 class _FileTime(ctypes.Structure):
@@ -205,8 +209,8 @@ def describe_process(path: str | None, cmdline: str | None, pid: int) -> str:
         for i, w in enumerate(words):
             if w == "-m" and i + 1 < len(words):
                 return f"{stem}（-m {words[i + 1]}）"
-            if re.search(r"\.(py|pyw|js|mjs|jar)$", w, re.I):
-                parts = re.split(r"[\\/]", w)
+            if found := SCRIPT_FILE.search(w):
+                parts = re.split(r"[\\/]", found.group(0))
                 return f"{stem}（{'\\'.join(parts[-2:])}）"
     return stem
 

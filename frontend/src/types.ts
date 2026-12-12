@@ -148,6 +148,8 @@ export interface DiskIoStatus {
     };
     level: DiskIoLevel | 'collecting';
     reasons: string[];
+    // 有注意／警告時才有：最近 1 小時寫最多的程式（同名程序合計；分不出寫到哪顆硬碟）
+    writers: { name: string; exe: string; write: number; activeMinutes: number }[];
   }[];
   processes: (DiskIoAmounts & {
     key: string;

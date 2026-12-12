@@ -53,6 +53,27 @@ function DailyWrites({ daily, updated }: { daily: Disk["daily"]; updated: number
   );
 }
 
+/** 有警示時，同一段時間寫最多的程式：量多但只寫幾分鐘的（排程、安裝）和一直在寫的一眼分得出來。 */
+function Writers({ writers }: { writers: Disk["writers"] }) {
+  if (!writers?.length) return null;
+  return (
+    <section className="rounded-xl bg-surface-2 p-3">
+      <h4 className="m-0 text-xs font-semibold text-fg-muted">最近 1 小時寫最多的程式</h4>
+      <ol className="m-0 mt-1.5 list-none space-y-1 p-0 text-sm">
+        {writers.map((row) => (
+          <li key={row.name} className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="min-w-0 wrap-anywhere">{row.name}</span>
+            <span className="num text-xs text-fg-muted">
+              {ioAmount(row.write)}{row.activeMinutes ? `・寫了 ${row.activeMinutes} 分鐘` : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="m-0 mt-1.5 text-xs text-fg-subtle">程式的計數分不出寫到哪顆硬碟，這裡是同一段時間所有程式的排行。</p>
+    </section>
+  );
+}
+
 export function SsdActivity({ disk, updated }: { disk: Disk; updated: number | null }) {
   const level = DISK_IO_LEVEL[disk.level];
   const life = disk.life;
@@ -65,6 +86,7 @@ export function SsdActivity({ disk, updated }: { disk: Disk; updated: number | n
           )}
           {disk.reasons.length ? <p className="m-0 text-xs text-fg-muted">{disk.reasons.join("")}</p> : null}
         </div>
+        <Writers writers={disk.writers} />
         <dl className="m-0 grid grid-cols-2 gap-2 rounded-xl bg-surface-2 p-3 text-sm">
           <Metric label="目前讀取" value={ioAmount(disk.readRate, true)} />
           <Metric label="目前寫入" value={ioAmount(disk.writeRate, true)} />

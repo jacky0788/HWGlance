@@ -281,6 +281,9 @@ class Tracker:
                  for d in self.disks]
         any_ssd = available and any(d["ssd"] and d["writeRate"] is not None for d in disks)
         recent = self._recent_processes(settings, names, idle_minutes, any_ssd and collected == 60)
+        writers = top_writers(recent)
+        for disk in disks:
+            disk["writers"] = writers if LEVEL[disk["level"]] else []
         top_level = max((row["level"] for row in disks + recent), key=LEVEL.get, default="ok")
         common = {"state": state, "collectedMinutes": collected, "updated": now, "notes": notes,
                   "level": top_level if LEVEL[top_level] else "ok", "disks": disks,
@@ -426,13 +429,20 @@ class Tracker:
                 if LEVEL[level] <= LEVEL[self.levels.get((kind, key), "ok")]:
                     continue
                 text = "".join(row["reasons"])
-                if kind == "disk" and top is not None:
+                if kind == "disk" and row.get("writers"):
+                    text += "同一段時間寫最多的程式：" + "、".join(map(writer_text, row["writers"])) + "。"
+                elif kind == "disk" and top is not None:
                     text += f"同一段時間寫最多的程式：{top['name']}。"
                 day = self._day(today)
                 # 事件記錄不存附帶腳本名稱的顯示文字。
                 name = row["name"] if kind == "disk" else row["exe"] or f"程式 {row['pid']}"
-                saved_text = text if kind == "process" or top is None else "".join(row["reasons"]) + (
-                    f"同一段時間寫最多的程式：{top['exe'] or '程式 ' + str(top['pid'])}。")
+                saved_text = text
+                if kind == "disk" and row.get("writers"):
+                    saved_text = "".join(row["reasons"]) + "同一段時間寫最多的程式：" + "、".join(
+                        writer_text({**w, "name": w["exe"]}) for w in row["writers"]) + "。"
+                elif kind == "disk" and top is not None:
+                    saved_text = "".join(row["reasons"]) + (
+                        f"同一段時間寫最多的程式：{top['exe'] or '程式 ' + str(top['pid'])}。")
                 day["alerts"].append({"time": now, "kind": kind, "id": key, "name": name,
                                       "level": level, "text": saved_text})
                 notice = f"{kind}:{key}"
@@ -441,6 +451,32 @@ class Tracker:
                     messages.append(f"{row['name']}：{text}")
         self.levels = levels
         return messages
+
+
+def top_writers(recent: list[dict], count: int = 3) -> list[dict]:
+    """最近 1 小時寫最多的程式（硬碟有警示時附在硬碟卡上）。同名的程序合起來（Discord 有好幾個），
+    exe 給存檔的事件記錄用（那裡不留腳本名稱）；
+    分鐘數取最多的那個；系統程式不列（快取寫回看不出是誰）、不到 10 MB 不列。
+    程式的計數分不出寫到哪顆硬碟，畫面要寫「同一段時間」，不能說是寫這顆的。
+    2026-12-13 真機：C 槽的「60 分鐘都在寫」是 Discord 一直在寫，量大多是排程的 powershell 8 分鐘寫了 10 GB，
+    只看硬碟卡看不出來。"""
+    merged: dict[str, dict] = {}
+    for row in recent:
+        if "system" in row["flags"]:
+            continue
+        item = merged.setdefault(row["name"], {"name": row["name"], "exe": row["exe"] or f"程式 {row['pid']}",
+                                               "write": 0, "activeMinutes": 0})
+        item["write"] += row["write"]
+        item["activeMinutes"] = max(item["activeMinutes"], row["activeMinutes"])
+    rows = sorted((r for r in merged.values() if r["write"] >= 10 * MB), key=lambda r: (-r["write"], r["name"]))
+    return rows[:count]
+
+
+def writer_text(row: dict) -> str:
+    write = row["write"]
+    amount = f"{write / GB:.1f} GB" if write >= 100 * MB else f"{write / MB:.0f} MB"
+    minutes = f"（{row['activeMinutes']} 分鐘）" if row["activeMinutes"] else ""
+    return f"{row['name']} {amount}{minutes}"
 
 
 def rank(row: dict) -> tuple:

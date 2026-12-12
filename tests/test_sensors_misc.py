@@ -174,6 +174,18 @@ def test_gpu_process_names():
     assert describe_process(None, None, 42) == "程式 42"
 
 
+def test_script_hosts_show_the_script():
+    # 真機 2026-12-13：排程的 powershell 寫了 10 GB，畫面只寫「powershell」
+    ps = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    assert describe_process(ps, r'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:\tools\backup\bin\backup.ps1" -Auto',
+                            1) == "powershell（bin\\backup.ps1）"
+    assert describe_process(ps, r"""powershell -Command "& 'D:\tools\run.ps1' -Auto" """, 2) == "powershell（tools\\run.ps1）"
+    assert describe_process("pwsh.exe", "pwsh -NoLogo", 3) == "pwsh"                      # 沒有腳本就只寫程式名
+    assert describe_process("cmd.exe", r'C:\Windows\system32\cmd.exe /c ""F:\p\HWGlance\run.bat""', 4) == "cmd（HWGlance\\run.bat）"
+    assert describe_process("wscript.exe", r'wscript.exe "C:\Users\u\start.vbs"', 5) == "wscript（u\\start.vbs）"
+    assert describe_process("node.exe", r"node --require=x D:\app\server.mjs", 6) == "node（app\\server.mjs）"
+
+
 def test_webview2_is_named_after_the_program_that_opened_it():
     # 真機 2026-10-31：WebView2 11676 ← WebView2 12156 ← pythonw 8636 ← pythonw 8400 ← HWGlance 本體 9000
     table = {11676: ("msedgewebview2.exe", 12156), 12156: ("msedgewebview2.exe", 8636), 8636: ("pythonw.exe", 8400),

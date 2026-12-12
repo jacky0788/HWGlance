@@ -181,6 +181,38 @@ def test_stop_saves_the_last_disk_samples(tmp_path):
     assert sum(hour[1] for hour in data["disks"][SSD.id]["hours"]) == 10 * MB
 
 
+def test_disk_alert_lists_top_writers():
+    # 一個程式一直慢慢寫（撐起 60 分鐘），另一個短時間寫很多（量大多是它），同名的兩個程序合計
+    tracker = Tracker(NOW)
+    steady = [ProcessReading(901, 1, "chat.exe", 0, 0), ProcessReading(902, 1, "chat.exe", 0, 0)]
+    burst = ProcessReading(903, 1, "powershell.exe", 0, 0)
+    system = ProcessReading(4, 1, "System", 0, 0)
+    tracker.add_disks(NOW, [replace(SSD, write_rate=0)], [])
+    tracker.add_processes(NOW, steady + [burst, system], True)
+    for seconds in range(10, 3601, 10):
+        stamp = NOW + seconds
+        readings = [replace(SSD, write_rate=5 * MB)]
+        tracker.add_disks(stamp, readings, rate_delta(stamp - 10, stamp, readings))
+        big = 50 * MB * min(seconds, 480)                         # 前 8 分鐘每秒 50 MB
+        tracker.add_processes(stamp, [replace(steady[0], write=seconds * MB), replace(steady[1], write=seconds * MB // 2),
+                                      replace(burst, write=big), replace(system, write=seconds * 10 * MB)], True)
+    names = {p.key: "powershell（bin\\backup.ps1）" for p in [burst]}
+    disk = tracker.reports(NOW + 3600, DiskIoSettings(), names)[0]["1h"]["disks"][0]
+    assert disk["level"] == "warn"
+    assert [(w["name"], w["write"], w["activeMinutes"]) for w in disk["writers"]] == [
+        ("powershell（bin\\backup.ps1）", 24 * GB, 8), ("chat", 5400 * MB, 60)]     # System 不列
+    messages = tracker.alerts(NOW + 3600, DiskIoSettings(), [disk], [])
+    assert "同一段時間寫最多的程式：powershell（bin\\backup.ps1） 24.0 GB（8 分鐘）、chat 5.4 GB（60 分鐘）。" in messages[0]
+    saved = tracker.days[day_at(NOW)]["alerts"][0]["text"]
+    assert "backup.ps1" not in saved and "powershell.exe 24.0 GB（8 分鐘）、chat.exe 5.4 GB" in saved   # 存檔不留腳本名稱
+
+
+def test_disk_without_alert_has_no_writers():
+    tracker = Tracker(NOW)
+    at = feed(tracker, speed=100 * GB / 900, writing=900)
+    assert report(tracker, at)["disks"][0]["writers"] == []
+
+
 def test_pid_reuse_counter_reset_and_grouping():
     tracker = Tracker(NOW)
     for step, created, written in ((0, 1, 75), (1, 1, 95), (2, 2, 1_000_000), (3, 2, 1), (4, 2, 71)):
