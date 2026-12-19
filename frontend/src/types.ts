@@ -115,6 +115,10 @@ export interface DiskIoSettings {
 
 export type DiskIoRange = '1h' | 'today' | '7d';
 export type DiskIoLevel = 'ok' | 'warn' | 'hot';
+// 高寫入是哪種狀況（後端 diskio/situations.py 的 TITLES，SPEC D38）
+export type DiskIoSituationKind = 'sustained-one' | 'sustained-many' | 'sustained-system' | 'paging' | 'update'
+  | 'install' | 'copy' | 'burst' | 'periodic' | 'today' | 'wear';
+export type DiskIoCategory = 'update' | 'install' | 'copy';
 
 export interface DiskIoAmounts {
   read: number;
@@ -148,9 +152,25 @@ export interface DiskIoStatus {
     };
     level: DiskIoLevel | 'collecting';
     reasons: string[];
-    // 有注意／警告時才有：最近 1 小時寫最多的程式（同名程序合計；分不出寫到哪顆硬碟）
+    // 這顆 SSD 符合的狀況；level 'ok' 的只是說明（短時間爆量），不算警示
+    situations: { kind: DiskIoSituationKind; title: string; level: DiskIoLevel }[];
+    // 有注意／警告或狀況時才有：最近 1 小時寫最多的程式（同名程序合計；分不出寫到哪顆硬碟）
     writers: { name: string; exe: string; write: number; activeMinutes: number }[];
   }[];
+  // 今天同一個程式好幾次短時間大量寫入、間隔差不多（排程的備份、同步）
+  patterns: {
+    key: string;
+    exe: string;
+    name: string;
+    count: number;
+    intervalMinutes: number;
+    eachBytes: number;
+    last: number;
+    ignored: boolean;
+    level: DiskIoLevel;
+    category: DiskIoCategory | null;
+  }[];
+  processSource: 'disk' | 'logical'; // 程式的量：真的寫進硬碟／含管線與快取
   processes: (DiskIoAmounts & {
     key: string;
     name: string;
@@ -161,10 +181,12 @@ export interface DiskIoStatus {
     flags: ('sustained' | 'idle' | 'known' | 'ignored' | 'system')[];
     known: { title: string; date: string; advice: string } | null;
     reasons: string[];
+    steady?: number; // 最近 1 小時的持續寫入量（每分鐘中位數 × 60）；今天／7 天的排行沒有
+    category?: DiskIoCategory | null;
   })[];
   alerts: {
     time: number;
-    kind: 'disk' | 'process';
+    kind: 'disk' | 'process' | 'periodic';
     id: string;
     name: string;
     level: 'warn' | 'hot';
@@ -239,6 +261,7 @@ export interface ProcessRef {
 export interface DetailRanking {
   total?: { value: number; unit: string };
   items: { label: string; note: string; value: number; unit: string; share: number; process?: ProcessRef }[];
+  summary?: { label: string; value: number; unit: string; note?: string }[]; // 補到等於整張卡「已用」，最後一行是合計
 }
 
 // GET /api/processes/plan：按「關閉」前先問（processes.py）

@@ -85,6 +85,27 @@ def test_memory_user_over_the_whole_card_is_not_listed():
     assert [r["label"] for r in section(d, "顯存被誰佔用")["ranking"]["items"]] == ["真的"]
 
 
+def _vram_ranking(used_mb: float, procs_mb: list[float]) -> dict:
+    tree = DemoSource(seed=1).read()
+    gpu = next(hw for hw in tree if hw.id == "/gpu-nvidia/0")
+    next(s for s in gpu.sensors if s.name == "GPU Memory Used").value = used_mb
+    procs = [{"pid": i, "name": f"程式{i}", "bytes": int(mb * 2**20)} for i, mb in enumerate(procs_mb, 1)]
+    return section(device_details(tree, normalize(tree), "/gpu-nvidia/0", {}, procs), "顯存被誰佔用")["ranking"]
+
+
+def test_memory_users_add_up_to_the_card_usage():
+    """排行只列大的、Windows 也沒有全部算到程式頭上：合計要補到等於「已用」，不然看起來對不上（SPEC D40）。"""
+    summary = _vram_ranking(8192, [3072, 2048, 60, 40])["summary"]
+    assert [(r["label"], r["value"], r["unit"]) for r in summary] == [
+        ("上面 2 個程式", 5.0, "GB"), ("其他 2 個程式", 100, "MB"), ("沒有算到程式頭上的", 2.9, "GB"),
+        ("合計（整張卡已用）", 8.0, "GB")]
+    assert "其他" not in " ".join(r["label"] for r in _vram_ranking(8192, [3072])["summary"])
+
+
+def test_memory_users_over_card_usage_are_not_forced_to_add_up():
+    assert "summary" not in _vram_ranking(4096, [3072, 2048])        # 共用的畫面重複算，加起來比「已用」多
+
+
 def test_vram_reading_over_the_card_is_treated_as_unreadable():
     demo = DemoSource(seed=1)
     tree = demo.read()
@@ -113,7 +134,7 @@ def test_vram_near_full_still_shows():
     snap = normalize(tree)
     card = next(x for x in snap["devices"] if x["id"] == "/gpu-nvidia/0")
     assert next(s for s in card["stats"] if s["key"] == "vram")["value"] == 16303
-    assert "程式用掉的顯存" in rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
+    assert "Windows 統計的已用" in rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
 
 
 def test_cpu_optional_fan_shows_no_percent():

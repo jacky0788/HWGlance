@@ -1,4 +1,5 @@
 import { OtherDriveActivity, SsdActivity } from "../features/diskio/DriveActivity";
+import { Patterns } from "../features/diskio/Patterns";
 import { ProcessRanking } from "../features/diskio/ProcessRanking";
 import { Notes } from "../features/status/StatusBar";
 import { clockTime } from "../lib/format";
@@ -28,12 +29,13 @@ export function DiskIo({ status, range, onRange, ranked, error, ignored, onSaved
           <div className="cards-2">
             {status.disks.filter((disk) => disk.ssd).map((disk) => <SsdActivity key={disk.id} disk={disk} updated={status.updated} />)}
           </div>
+          <Patterns rows={status.patterns ?? []} ignored={ignored} onSaved={onSaved} />
           <OtherDriveActivity disks={status.disks.filter((disk) => !disk.ssd)} range={range} />
         </>
       ) : (
         <p className="m-0 text-sm text-fg-muted" role="status">{error ?? "正在讀取硬碟資料…"}</p>
       )}
-      <ProcessRanking rows={status?.processes ?? []} range={range} onRange={onRange} ignored={ignored} onSaved={onSaved} pending={!ranked} error={error} />
+      <ProcessRanking rows={status?.processes ?? []} source={status?.processSource} range={range} onRange={onRange} ignored={ignored} onSaved={onSaved} pending={!ranked} error={error} />
     </main>
   );
 }

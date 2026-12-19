@@ -225,11 +225,92 @@ def ancestors(pid: int, table: dict[int, tuple[str, int]]) -> list[int]:
     return chain
 
 
+class _ServiceStatusProcess(ctypes.Structure):
+    _fields_ = [("ServiceType", ctypes.c_uint32), ("CurrentState", ctypes.c_uint32),
+                ("ControlsAccepted", ctypes.c_uint32), ("Win32ExitCode", ctypes.c_uint32),
+                ("ServiceSpecificExitCode", ctypes.c_uint32), ("CheckPoint", ctypes.c_uint32),
+                ("WaitHint", ctypes.c_uint32), ("ProcessId", ctypes.c_uint32), ("ServiceFlags", ctypes.c_uint32)]
+
+
+class _EnumServiceStatusProcess(ctypes.Structure):
+    _fields_ = [("ServiceName", ctypes.c_wchar_p), ("DisplayName", ctypes.c_wchar_p),
+                ("Status", _ServiceStatusProcess)]
+
+
+SC_MANAGER_ENUMERATE_SERVICE = 0x0004
+SC_ENUM_PROCESS_INFO = 0
+SERVICE_WIN32 = 0x30
+SERVICE_ACTIVE = 0x1
+ERROR_MORE_DATA = 234
+
+
+def services_by_pid() -> dict[int, list[tuple[str, str]]]:
+    """執行中的服務：pid → [(服務短名, 顯示名稱)]。唯讀（只要列舉權限，一般使用者也可以）；讀不到回傳空的。
+    svchost 一個程式名稱底下跑的可能是 Windows Update、傳遞最佳化…，名單上要分得出來（SPEC D38）。"""
+    if sys.platform != "win32":
+        return {}
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    open_manager = advapi32.OpenSCManagerW
+    open_manager.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
+    open_manager.restype = ctypes.c_void_p
+    enum = advapi32.EnumServicesStatusExW
+    enum.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                     ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
+                     ctypes.POINTER(ctypes.c_uint32), ctypes.c_wchar_p)
+    enum.restype = ctypes.c_int
+    close = advapi32.CloseServiceHandle
+    close.argtypes = (ctypes.c_void_p,)
+    manager = open_manager(None, None, SC_MANAGER_ENUMERATE_SERVICE)
+    if not manager:
+        return {}
+    try:
+        size = 64 * 1024
+        for _ in range(4):
+            buffer = ctypes.create_string_buffer(size)
+            needed, count, resume = ctypes.c_uint32(), ctypes.c_uint32(), ctypes.c_uint32()
+            ok = enum(manager, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, buffer, size,
+                      ctypes.byref(needed), ctypes.byref(count), ctypes.byref(resume), None)
+            if ok:
+                break
+            if ctypes.get_last_error() != ERROR_MORE_DATA:
+                return {}
+            size += needed.value + 4096
+        else:
+            return {}
+        rows = ctypes.cast(buffer, ctypes.POINTER(_EnumServiceStatusProcess))
+        out: dict[int, list[tuple[str, str]]] = {}
+        for i in range(count.value):
+            row = rows[i]
+            if row.Status.ProcessId and row.ServiceName:
+                out.setdefault(row.Status.ProcessId, []).append((row.ServiceName, row.DisplayName or row.ServiceName))
+        return out
+    finally:
+        close(manager)
+
+
+# 常會大量讀寫的服務給中文名稱；其他照 Windows 的顯示名稱。
+SERVICE_LABELS = {
+    "wuauserv": "Windows Update", "dosvc": "傳遞最佳化（下載更新）", "bits": "背景傳送（下載更新）",
+    "usosvc": "更新協調服務", "waasmedicsvc": "Windows Update 修復", "trustedinstaller": "Windows 模組安裝",
+    "wsearch": "Windows 搜尋索引", "sysmain": "SysMain（預先載入）", "diagtrack": "診斷資料",
+    "appxsvc": "App 安裝部署", "installservice": "Microsoft Store 安裝", "msiserver": "Windows Installer",
+    "eventlog": "事件記錄", "cryptsvc": "密碼編譯服務", "defragsvc": "磁碟最佳化",
+}
+
+
+def service_label(services: list[tuple[str, str]]) -> str:
+    names = [SERVICE_LABELS.get(name.lower(), display) for name, display in services]
+    return names[0] if len(names) == 1 else f"{names[0]} 等 {len(names)} 個服務"
+
+
 def process_name(pid: int, table: dict[int, tuple[str, int]], me: int,
-                 info=process_info) -> str:
-    """名單上的名稱。WebView2 是別的程式借用的內嵌網頁，改寫成「哪個程式的」：往上找第一個不是 WebView2 的父程式。"""
+                 info=process_info, services: dict[int, list[tuple[str, str]]] | None = None) -> str:
+    """名單上的名稱。WebView2 是別的程式借用的內嵌網頁，改寫成「哪個程式的」：往上找第一個不是 WebView2 的父程式。
+    svchost 給了 services 就附服務名稱：svchost（Windows Update）。"""
     path, cmdline = info(pid)
     exe = path or table.get(pid, ("", 0))[0] or None
+    if exe and services and pid in services and re.search(r"(^|[\\/])svchost(\.exe)?$", exe, re.I):
+        return f"svchost（{service_label(services[pid])}）"
     if exe and re.search(r"msedgewebview2(\.exe)?$", exe, re.I):
         chain = ancestors(pid, table)
         host = next((p for p in chain if not table[p][0].lower().startswith("msedgewebview2")), None)
@@ -250,11 +331,13 @@ def gpu_processes() -> list[dict]:
     usage = gpu_memory_by_pid()
     table = process_table() if usage else {}
     me = os.getpid()
+    hosts = any(table.get(pid, ("", 0))[0].lower() == "svchost.exe" for pid in usage)
+    services = services_by_pid() if hosts else None
     for pid, used in usage.items():
         if used <= 0:
             continue
         out.append({"pid": pid, "created": created_at(pid), "protected": protected_reason(pid, table, me),
-                    "name": process_name(pid, table, me), "bytes": used})
+                    "name": process_name(pid, table, me, services=services), "bytes": used})
     return sorted(out, key=lambda p: -p["bytes"])
 
 

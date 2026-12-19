@@ -1,14 +1,13 @@
-import { useState } from "react";
 import { Segmented } from "../../components/Segmented";
-import { api, errorMessage } from "../../lib/api";
 import type { DiskIoRange, DiskIoStatus } from "../../types";
-import { DISK_IO_LEVEL, ioAmount, levelBadgeClass, ranges } from "./display";
+import { CATEGORY_LABEL, DISK_IO_LEVEL, ignoreButton as button, ioAmount, levelBadgeClass, ranges, tagClass } from "./display";
+import { useIgnoreToggle } from "./useIgnoreToggle";
 
 const labels = { sustained: "持續寫入", idle: "閒置時也在寫", system: "系統" };
-const button = "shrink-0 rounded-lg border border-line px-2 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg cursor-pointer disabled:opacity-50";
 
-export function ProcessRanking({ rows, range, onRange, ignored: savedIgnore, onSaved, pending, error }: {
+export function ProcessRanking({ rows, source, range, onRange, ignored: savedIgnore, onSaved, pending, error }: {
   rows: DiskIoStatus["processes"];
+  source?: DiskIoStatus["processSource"];
   range: DiskIoRange;
   onRange: (range: DiskIoRange) => void;
   ignored: string[] | null;
@@ -16,26 +15,7 @@ export function ProcessRanking({ rows, range, onRange, ignored: savedIgnore, onS
   pending: boolean;
   error: string | null;
 }) {
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  async function toggle(exe: string, ignored: boolean) {
-    const name = exe.toLowerCase();
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const saved = await api.updateDiskIoIgnore((ignore) => {
-        if (ignored) return ignore.filter((entry) => entry !== name);
-        if (ignore.includes(name)) return ignore;
-        if (ignore.length >= 100) throw new Error("不提醒清單已滿，請先在設定移除一個程式。");
-        return [...ignore, name];
-      });
-      onSaved(saved.ignore);
-    } catch (e) {
-      setSaveError(errorMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const { saving, saveError, toggle } = useIgnoreToggle(onSaved);
 
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
@@ -43,7 +23,9 @@ export function ProcessRanking({ rows, range, onRange, ignored: savedIgnore, onS
         <h3 className="m-0 text-sm font-semibold">誰在寫</h3>
         <Segmented value={range} label="讀寫統計範圍" options={[...ranges]} onChange={onRange} />
       </header>
-      <p className="my-2 text-xs text-fg-subtle">程式的數字是邏輯讀寫量，可能包含快取、管線或網路，無法辨別寫到哪一顆硬碟。讀取不耗 SSD 壽命。</p>
+      <p className="my-2 text-xs text-fg-subtle">{source === "disk"
+        ? "程式的數字是真的讀寫硬碟的量，不含程式之間傳資料；無法辨別是哪一顆硬碟。讀取不耗 SSD 壽命。"
+        : "程式的數字是邏輯讀寫量，可能包含快取、管線或網路，無法辨別寫到哪一顆硬碟。讀取不耗 SSD 壽命。"}</p>
       {saveError ? <p role="alert" className="text-sm text-hot">{saveError}</p> : null}
       {pending || !rows.length ? (
         <p className="my-3 text-sm text-fg-muted" role="status">{pending ? (error ?? "正在讀取這段時間的排行…") : "這段時間沒有程式讀寫資料。"}</p>
@@ -64,10 +46,11 @@ export function ProcessRanking({ rows, range, onRange, ignored: savedIgnore, onS
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
                   {!ignored && row.level !== "ok" ? <span className={`${level.style} ${levelBadgeClass}`}>{level.label}</span> : null}
+                  {row.category ? <span className={tagClass}>{CATEGORY_LABEL[row.category]}</span> : null}
                   {row.flags.map((flag) => flag in labels
-                    ? <span key={flag} className="rounded-md bg-surface-2 px-1.5 py-0.5">{labels[flag as keyof typeof labels]}</span>
+                    ? <span key={flag} className={tagClass}>{labels[flag as keyof typeof labels]}</span>
                     : null)}
-                  {ignored ? <span className="rounded-md bg-surface-2 px-1.5 py-0.5">已停止提醒</span> : null}
+                  {ignored ? <span className={tagClass}>已停止提醒</span> : null}
                   {!system && row.exe ? (
                     <button type="button" disabled={saving} aria-label={`${row.name}：${ignored ? "恢復提醒" : "不再提醒"}`}
                       className={button} onClick={() => void toggle(row.exe, ignored)}>

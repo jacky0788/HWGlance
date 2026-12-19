@@ -1,6 +1,6 @@
 import { HardDrive } from "lucide-react";
 import { Card } from "../../components/Card";
-import { DISK_IO_LEVEL, ioAmount, levelBadgeClass, ranges, short } from "./display";
+import { DISK_IO_LEVEL, ioAmount, levelBadgeClass, ranges, short, tagClass } from "./display";
 import type { Disk } from "./display";
 
 const TBW_SOURCE = { user: "你填的", drive: "依硬碟回報推算", default: "預設估計" };
@@ -53,7 +53,7 @@ function DailyWrites({ daily, updated }: { daily: Disk["daily"]; updated: number
   );
 }
 
-/** 有警示時，同一段時間寫最多的程式：量多但只寫幾分鐘的（排程、安裝）和一直在寫的一眼分得出來。 */
+/** 有警示或狀況時，同一段時間寫最多的程式：量多但只寫幾分鐘的（排程、安裝）和一直在寫的一眼分得出來。 */
 function Writers({ writers }: { writers: Disk["writers"] }) {
   if (!writers?.length) return null;
   return (
@@ -84,7 +84,10 @@ export function SsdActivity({ disk, updated }: { disk: Disk; updated: number | n
           {disk.writeRate == null && disk.level === "ok" ? null : (
             <span className={`${level.style} ${levelBadgeClass}`}>{level.label}</span>
           )}
-          {disk.reasons.length ? <p className="m-0 text-xs text-fg-muted">{disk.reasons.join("")}</p> : null}
+          {disk.situations.map((item) => (
+            <span key={item.kind} className={`text-xs text-fg-muted ${tagClass}`}>{item.title}</span>
+          ))}
+          {disk.reasons.length ? <p className="m-0 basis-full text-xs text-fg-muted">{disk.reasons.join("")}</p> : null}
         </div>
         <Writers writers={disk.writers} />
         <dl className="m-0 grid grid-cols-2 gap-2 rounded-xl bg-surface-2 p-3 text-sm">

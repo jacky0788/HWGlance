@@ -10,6 +10,7 @@ from math import ceil
 from ..settings import DiskIoSettings
 from ..system import describe_process
 from .known import KNOWN
+from .situations import TITLES, classify_hour, find_bursts, kind_of, periodic, steady
 
 GB = 10**9
 MB = 10**6
@@ -61,7 +62,8 @@ def day_at(timestamp: float) -> date:
 
 
 def empty_day() -> dict:
-    return {"disks": {}, "processes": {}, "other": [0, 0], "alerts": [], "notified": []}
+    # bursts：[執行檔小寫, 執行檔, 開始分鐘, 結束分鐘, 位元組]，判斷「定期大量寫入」用（SPEC D38）
+    return {"disks": {}, "processes": {}, "other": [0, 0], "alerts": [], "notified": [], "bursts": []}
 
 
 def minutes(start: float, end: float) -> Iterator[tuple[int, float]]:
@@ -122,7 +124,8 @@ def lifetime(disk: DiskReading, tbw: float | None, days: list[dict]) -> dict:
 
 def empty_status() -> dict:
     return {"state": "unavailable", "collectedMinutes": 0, "updated": None, "level": "ok",
-            "notes": ["還沒有硬碟讀寫速度資料。"], "disks": [], "processes": [], "alerts": []}
+            "notes": ["還沒有硬碟讀寫速度資料。"], "disks": [], "processes": [], "patterns": [], "alerts": [],
+            "processSource": "logical"}
 
 
 class Tracker:
@@ -135,12 +138,14 @@ class Tracker:
         self.previous: dict[ProcessKey, ProcessReading] = {}
         self.process_time: float | None = None
         self.process_failed = False
+        self.process_source = "logical"      # disk：真的寫進硬碟的量；logical：含管線、快取（SPEC D39）
         self.processes: dict[ProcessKey, ProcessReading] = {}
         self.disk_minutes: dict[str, int] = {}
         self.disk_buckets: dict[int, dict[str, list[float]]] = defaultdict(dict)
         self.proc_buckets: dict[int, dict[ProcessKey, list[int]]] = defaultdict(dict)
         self.idle: dict[int, list[float]] = {}
         self.levels: dict[tuple[str, str], str] = {}
+        self.services: dict[int, tuple[str, ...]] = {}     # svchost 的 pid → 服務短名（monitor 每分鐘更新）
 
     def _day(self, day: date) -> dict:
         self.dirty.add(day)
@@ -260,7 +265,8 @@ class Tracker:
                 del self.days[day]
 
     def reports(self, now: float, settings: DiskIoSettings,
-                names: dict[ProcessKey, str] | None = None) -> tuple[dict, list[dict]]:
+                names: dict[ProcessKey, str] | None = None,
+                memory_load: float | None = None) -> tuple[dict, list[dict]]:
         self.trim(now)
         names = names or {}
         today = day_at(now)
@@ -277,23 +283,29 @@ class Tracker:
             notes.append("有些硬碟暫時缺少讀取或寫入速度。")
         if self.process_failed:
             notes.append("暫時讀不到程式的讀寫計數。")
-        disks = [self._disk_report(d, first, today, settings, collected, idle_minutes, available)
+        any_ssd = available and any(d.media in ("ssd", "nvme") and d.write_rate is not None for d in self.disks)
+        recent = self._recent_processes(settings, names, idle_minutes, any_ssd and collected == 60,
+                                        self._ssd_steady())
+        candidates = merge_writers(recent, self.services)
+        disks = [self._disk_report(d, first, today, settings, collected, idle_minutes, available,
+                                   candidates, memory_load)
                  for d in self.disks]
-        any_ssd = available and any(d["ssd"] and d["writeRate"] is not None for d in disks)
-        recent = self._recent_processes(settings, names, idle_minutes, any_ssd and collected == 60)
         writers = top_writers(recent)
         for disk in disks:
-            disk["writers"] = writers if LEVEL[disk["level"]] else []
-        top_level = max((row["level"] for row in disks + recent), key=LEVEL.get, default="ok")
+            disk["writers"] = writers if LEVEL[disk["level"]] or disk["situations"] else []
+        self._record_bursts(today, first, ceil(now / 60) - 1)
+        patterns = self._patterns(today, settings, names, recent)
+        top_level = max((row["level"] for row in disks + recent + patterns), key=LEVEL.get, default="ok")
         common = {"state": state, "collectedMinutes": collected, "updated": now, "notes": notes,
-                  "level": top_level if LEVEL[top_level] else "ok", "disks": disks,
-                  "alerts": list(self.days.get(today, {}).get("alerts", []))}
+                  "level": top_level if LEVEL[top_level] else "ok", "disks": disks, "patterns": patterns,
+                  "alerts": list(self.days.get(today, {}).get("alerts", [])), "processSource": self.process_source}
         grouped = {p.group: row for p, row in self._strongest(recent)}
         rows = {"1h": recent, "today": self._daily_processes(today, 1, grouped, settings),
                 "7d": self._daily_processes(today, 7, grouped, settings)}
         return {span: {**common, "processes": sorted(rows[span], key=rank)[:30]} for span in RANGES}, recent
 
-    def _disk_report(self, disk, first, today, settings, collected, idle_minutes, available) -> dict:
+    def _disk_report(self, disk, first, today, settings, collected, idle_minutes, available,
+                     candidates=(), memory_load=None) -> dict:
         buckets = [(minute, bucket[disk.id]) for minute, bucket in self.disk_buckets.items() if disk.id in bucket]
         active = {minute for minute, (_, write) in buckets if write >= 10 * MB}
         read, write = (sum(values[i] for _, values in buckets) for i in (0, 1))
@@ -314,21 +326,31 @@ class Tracker:
         windows = {"1h": totals(read, write, len(active)),
                    "today": totals(current.get("read", 0), current.get("write", 0), recent_active[0]),
                    "7d": totals(sum(row["read"] for row in week), sum(row["write"] for row in week), sum(recent_active))}
-        level, reasons = "ok", []
+        level, reasons, situations = "ok", [], []
+
+        def situation(kind: str, kind_level: str) -> None:
+            nonlocal level
+            situations.append({"kind": kind, "title": TITLES[kind], "level": kind_level})
+            if LEVEL[kind_level] > LEVEL[level]:
+                level = kind_level
+
         if ssd and available and disk.write_rate is not None:
             if collected < 60 or self.disk_minutes.get(disk.id, first) > first:
                 level = "collecting"
                 reasons.append("正在收集最近 1 小時的寫入資料。")
             else:
-                level = hourly_level(write, len(active), settings.diskWarnGB, settings.diskHotGB)
-                if level != "ok":
-                    idle_text = "（電腦閒置時也在寫）" if len(active & idle_minutes) * 2 >= len(active) else ""
-                    reasons.append(f"最近 1 小時寫了 {write / GB:.1f} GB，60 分鐘裡有 {len(active)} 分鐘在寫{idle_text}。")
+                found = classify_hour([values[1] for _, values in buckets], list(candidates),
+                                      settings.diskWarnGB, settings.diskHotGB, memory_load)
+                if found is not None:
+                    situation(found["kind"], found["level"])
+                    reasons.append(hour_text(found, write, len(active), len(active & idle_minutes), memory_load))
             avg, budget = life["avg7dGB"], life["dailyBudgetGB"]
+            today_write = current.get("write", 0) / GB
+            if budget and today_write > budget:
+                situation("today", "warn")
+                reasons.append(f"今天已經寫了 {today_write:.1f} GB，超過每天額度 {budget:.1f} GB。")
             if avg is not None and budget and avg > budget:
-                wear_level = "hot" if avg > 3 * budget else "warn"
-                if LEVEL[wear_level] > LEVEL[level]:
-                    level = wear_level
+                situation("wear", "hot" if avg > 3 * budget else "warn")
                 reasons.append(f"近 7 天平均每天寫入 {avg:.1f} GB，超過每天額度 {budget:.1f} GB。")
         if not reasons:
             if not ssd:
@@ -339,20 +361,32 @@ class Tracker:
                 reasons.append("目前沒有持續大量寫入的警示。")
         return {"id": disk.id, "name": disk.name, "media": disk.media, "ssd": ssd,
                 "readRate": disk.read_rate if available else None, "writeRate": disk.write_rate if available else None,
-                "windows": windows, "daily": list(reversed(daily)), "life": life, "level": level, "reasons": reasons}
+                "windows": windows, "daily": list(reversed(daily)), "life": life, "level": level, "reasons": reasons,
+                "situations": situations}
 
-    def _recent_processes(self, settings, names, idle_minutes, ready) -> list[dict]:
+    def _ssd_steady(self) -> float | None:
+        """全部 SSD 合計的持續寫入量；有 SSD 暫時讀不到時是 None（不拿不完整的量否定程式的警示）。"""
+        ssds = [disk for disk in self.disks if disk.media in ("ssd", "nvme")]
+        if any(disk.write_rate is None for disk in ssds):
+            return None
+        return steady([sum(bucket[disk.id][1] for disk in ssds if disk.id in bucket)
+                       for bucket in self.disk_buckets.values()])
+
+    def _recent_processes(self, settings, names, idle_minutes, ready, ssd_steady=None) -> list[dict]:
         accumulated = {}
+        per_minute: dict[ProcessKey, list[int]] = defaultdict(list)
         for minute, bucket in self.proc_buckets.items():
             for key, (read, write) in bucket.items():
                 amount = accumulated.setdefault(key, [0, 0, 0, 0])
                 amount[0] += read
                 amount[1] += write
+                per_minute[key].append(write)
                 if write >= 5 * MB:
                     amount[2] += 1
                     amount[3] += minute in idle_minutes
         out = []
         for key, (read, write, active, idle) in accumulated.items():
+            held = steady(per_minute[key])
             p = self.processes[key]
             flags = []
             idle_share = idle / active if active else 0
@@ -363,17 +397,28 @@ class Tracker:
                 flags.append("system")
             if p.group in settings.ignore:
                 flags.append("ignored")
-            level = "ok"
+            level, elsewhere = "ok", False
             if ready and active >= 45:
                 flags.append("sustained")
                 if idle_share >= 0.5:
                     flags.append("idle")
                 if not p.system and "ignored" not in flags:
-                    level = hourly_level(write, active, settings.procWarnGB, settings.procHotGB)
+                    # 只看持續寫入量（每分鐘中位數 × 60），前面幾分鐘的爆量不算進來（SPEC D38）
+                    level = hourly_level(held, active, settings.procWarnGB, settings.procHotGB)
+                    if level != "ok" and ssd_steady is not None:
+                        # 一個程式寫進 SSD 的量不會超過所有 SSD 實際寫入的量，多的是寫到機械硬碟或沒進硬碟
+                        level = hourly_level(min(held, ssd_steady), active, settings.procWarnGB, settings.procHotGB)
+                        elsewhere = level == "ok"
+            category = None if p.system else kind_of(p.exe, self.services.get(p.pid, ()))
             reasons = []
             idle_text = "（電腦閒置時也在寫）" if "idle" in flags else ""   # 跟硬碟的說明同一種寫法
             if "sustained" in flags:
-                reasons.append(f"最近 1 小時寫了 {write / GB:.1f} GB，60 分鐘裡有 {active} 分鐘在寫{idle_text}。")
+                reasons.append(f"最近 1 小時寫了 {write / GB:.1f} GB（持續寫入約 {held / GB:.1f} GB），"
+                               f"60 分鐘裡有 {active} 分鐘在寫{idle_text}。")
+                if elsewhere:
+                    reasons.append("同一段時間 SSD 實際沒有寫這麼多，不列入警示。")
+            elif category and write >= GB:
+                reasons.append(f"最近 1 小時短時間寫了 {write / GB:.1f} GB，{CATEGORY_TEXT[category]}會這樣。")
             elif idle_text:
                 reasons.append("電腦閒置時也在寫。")
             if p.system:
@@ -381,9 +426,48 @@ class Tracker:
             elif not reasons:
                 reasons.append("目前沒有持續大量寫入的警示。")
             out.append({"key": f"{p.pid}:{p.created}", "name": name, "exe": p.exe, "pid": p.pid,
-                        **totals(read, write, active), "idleShare": idle_share, "level": level, "flags": flags,
+                        **totals(read, write, active), "steady": round(held), "category": category,
+                        "idleShare": idle_share, "level": level, "flags": flags,
                         "known": KNOWN.get(p.group), "reasons": reasons})
         return out
+
+    def _record_bursts(self, today: date, first: int, current: int) -> None:
+        """最近 60 分鐘裡已經結束的爆量記進當天（同一段只記一次），給「定期大量寫入」用。"""
+        by_key: dict[ProcessKey, dict[int, float]] = defaultdict(dict)
+        for minute, bucket in self.proc_buckets.items():
+            for key, (_, write) in bucket.items():
+                by_key[key][minute] = write
+        day = None
+        for key, writes in by_key.items():
+            p = self.processes.get(key)
+            if p is None or p.system:
+                continue
+            for start, end, amount in find_bursts(writes, first, current):
+                if day_at(start * 60) != today:
+                    continue
+                day = day or self._day(today)
+                if not any(row[0] == p.group and row[2] == start for row in day["bursts"]):
+                    day["bursts"].append([p.group, p.exe, start, end, round(amount)])
+
+    def _patterns(self, today: date, settings: DiskIoSettings, names: dict, recent: list[dict]) -> list[dict]:
+        """今天同一個程式爆量好幾次、間隔差不多（排程的備份、同步）。"""
+        by_group: dict[str, list] = defaultdict(list)
+        for row in self.days.get(today, {}).get("bursts", []):
+            by_group[row[0]].append(row)
+        shown = {row["exe"].lower(): row["name"] for row in recent}
+        out = []
+        for group, rows in by_group.items():
+            interval = periodic([row[2] for row in rows])
+            if interval is None:
+                continue
+            exe = rows[-1][1]
+            ignored = group in settings.ignore
+            each = sum(row[4] for row in rows) / len(rows)
+            out.append({"key": group, "exe": exe, "name": shown.get(group) or describe_process(exe, None, 0),
+                        "count": len(rows), "intervalMinutes": round(interval), "eachBytes": round(each),
+                        "last": rows[-1][2] * 60, "ignored": ignored, "level": "ok" if ignored else "warn",
+                        "category": kind_of(exe)})
+        return sorted(out, key=lambda row: -row["count"] * row["eachBytes"])
 
     def _strongest(self, recent: list[dict]) -> Iterable[tuple[ProcessReading, dict]]:
         by_key = {f"{p.pid}:{p.created}": p for p in self.processes.values()}
@@ -414,14 +498,16 @@ class Tracker:
                         "flags": flags, "known": KNOWN.get(key), "reasons": recent.get("reasons", [])})
         return out
 
-    def alerts(self, now: float, settings: DiskIoSettings, disks: list[dict], processes: list[dict]) -> list[str]:
+    def alerts(self, now: float, settings: DiskIoSettings, disks: list[dict], processes: list[dict],
+               patterns: Iterable[dict] = ()) -> list[str]:
         """記下等級升高的事件，回傳今天還沒通知過的訊息。"""
+        messages = self._pattern_alerts(now, settings, patterns)
         today = day_at(now)
         strongest = {}
         for p, row in self._strongest(processes):
             strongest[p.group] = row
         top = min((row for row in processes if row["write"] > 0), key=rank, default=None)
-        levels, messages = {}, []
+        levels = {key: level for key, level in self.levels.items() if key[0] == "periodic"}
         for kind, rows in (("disk", ((d["id"], d) for d in disks)), ("process", strongest.items())):
             for key, row in rows:
                 level = row["level"]
@@ -452,6 +538,25 @@ class Tracker:
         self.levels = levels
         return messages
 
+    def _pattern_alerts(self, now: float, settings: DiskIoSettings, patterns: Iterable[dict]) -> list[str]:
+        """定期大量寫入：一天一個程式記一次、通知一次。"""
+        today, messages = day_at(now), []
+        current = {}
+        for row in patterns:
+            current["periodic", row["key"]] = row["level"]
+            if LEVEL[row["level"]] <= LEVEL[self.levels.get(("periodic", row["key"]), "ok")]:
+                continue
+            text = pattern_text(row)
+            day = self._day(today)
+            day["alerts"].append({"time": now, "kind": "periodic", "id": row["key"], "name": row["exe"],
+                                  "level": row["level"], "text": pattern_text({**row, "name": row["exe"]})})
+            notice = f"periodic:{row['key']}"
+            if settings.notify and notice not in day["notified"]:
+                day["notified"].append(notice)
+                messages.append(f"{row['name']}：{text}")
+        self.levels = {**{k: v for k, v in self.levels.items() if k[0] != "periodic"}, **current}
+        return messages
+
 
 def top_writers(recent: list[dict], count: int = 3) -> list[dict]:
     """最近 1 小時寫最多的程式（硬碟有警示時附在硬碟卡上）。同名的程序合起來（Discord 有好幾個），
@@ -470,6 +575,53 @@ def top_writers(recent: list[dict], count: int = 3) -> list[dict]:
         item["activeMinutes"] = max(item["activeMinutes"], row["activeMinutes"])
     rows = sorted((r for r in merged.values() if r["write"] >= 10 * MB), key=lambda r: (-r["write"], r["name"]))
     return rows[:count]
+
+
+CATEGORY_TEXT = {"update": "Windows 安裝更新時", "install": "下載或安裝時", "copy": "複製或解壓縮大檔時"}
+
+
+def merge_writers(recent: list[dict], services: dict[int, tuple[str, ...]]) -> list[dict]:
+    """判斷狀況用：同名的程序合起來（寫入、持續寫入相加），帶上是不是系統程式與 svchost 的服務。"""
+    merged: dict[str, dict] = {}
+    for row in recent:
+        system = "system" in row["flags"]
+        item = merged.setdefault(row["name"], {"name": row["name"], "exe": row["exe"], "write": 0, "steady": 0,
+                                               "activeMinutes": 0, "system": system, "services": ()})
+        item["write"] += row["write"]
+        item["steady"] += row["steady"]
+        item["activeMinutes"] = max(item["activeMinutes"], row["activeMinutes"])
+        item["services"] = tuple(dict.fromkeys(item["services"] + services.get(row["pid"], ())))
+    return list(merged.values())
+
+
+def hour_text(found: dict, write: float, active: int, idle_active: int, memory_load: float | None) -> str:
+    """硬碟卡的一句話：照狀況說明最近 1 小時。"""
+    kind, lead = found["kind"], found["lead"]
+    name = lead["name"] if lead else None
+    if found["level"] != "ok":
+        idle = "（電腦閒置時也在寫）" if active and idle_active * 2 >= active else ""
+        text = (f"最近 1 小時持續寫入約 {found['steady'] / GB:.1f} GB（總共 {write / GB:.1f} GB），"
+                f"60 分鐘裡有 {active} 分鐘在寫{idle}。")
+        if kind == "sustained-one":
+            return text + f"主要是 {name} 在寫。"
+        if kind == "sustained-many":
+            return text + "沒有單一程式佔一半以上，看下面寫最多的程式。"
+        if kind == "paging":
+            return text + (f"實體記憶體用了 {memory_load:.0f}%，System 一直在寫，多半是分頁檔；"
+                           "關掉用不到的程式或加記憶體可以減少。")
+        return text + "大多記在 System 名下（快取、對應檔寫回），看不出是哪個程式。"
+    text = (f"最近 1 小時寫了 {write / GB:.1f} GB，大多是短時間寫的（持續寫入只有約 {found['steady'] / GB:.1f} GB），"
+            "不算長時間大量寫入。")
+    if name is None:
+        return text
+    return text + f"寫最多的是 {name}" + (f"，{CATEGORY_TEXT[kind]}會這樣。" if kind in CATEGORY_TEXT else "。")
+
+
+def pattern_text(row: dict) -> str:
+    each = row["eachBytes"]
+    amount = f"{each / GB:.1f} GB" if each >= 100 * MB else f"{each / MB:.0f} MB"
+    return (f"今天已經 {row['count']} 次短時間大量寫入，每次約 {amount}、大約每 {row['intervalMinutes']} 分鐘一次"
+            "（像排程的備份或同步）。")
 
 
 def writer_text(row: dict) -> str:

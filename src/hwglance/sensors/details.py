@@ -6,8 +6,10 @@
     row     = {label, value, unit?, note?, temp?, level?, min?, max?, measure?}   溫度一律 °C、temp: true（前端換 °F）
     table   = {columns: [{label, unit?}], rows: [{label, cells: [...]}]}
     bars    = {label, unit, max, items: [{label, value}]}
-    ranking = {total?: {value, unit}, items: [{label, note, value, unit, share, process?: {pid, created}}]}
-              排行（顯存被誰佔用），share 是佔總量幾成；process 有的才有「關閉」按鈕（processes.py）
+    ranking = {total?: {value, unit}, items: [{label, note, value, unit, share, process?: {pid, created}}],
+               summary?: [{label, value, unit, note?}]}
+              排行（顯存被誰佔用），share 是佔總量幾成；process 有的才有「關閉」按鈕（processes.py）；
+              summary 把排行補到等於「已用」（SPEC D40），最後一行是合計
 measure 是這段量的是什麼（temp、load、clock、power、fan、data、flow），前端照它配圖示與數值的顏色；
 「其他讀數」什麼都有，改成每一行自己帶 measure。
 挑剩的感測器放在最後的「其他讀數」，新硬體的讀數也不會漏掉。
@@ -300,6 +302,27 @@ def _cpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
             _section("功耗與電壓", power, measure="power"), _others(p, levels)]
 
 
+def _vram_summary(procs: list[dict], listed: list[dict], used: float | None) -> list[dict] | None:
+    """排行下面的合計：列出的＋沒列的小程式＋沒算到程式頭上的＝整張卡的「已用」（SPEC D40）。
+    好幾個程式共用的畫面會重複算，加起來可能比「已用」多：這時不硬湊，回傳 None 就不列。"""
+    if not used:
+        return None
+    small = [x["bytes"] for x in procs if 0 < x["bytes"] < PROCESS_MIN_BYTES]
+    top = sum(x["bytes"] for x in listed)
+    rest = used - top - sum(small)
+    if rest < 0:
+        return None
+
+    def row(title: str, n: float, note: str | None = None) -> dict:
+        value, unit = _bytes(n)
+        return {"label": title, "value": value, "unit": unit, **({"note": note} if note else {})}
+
+    return [row(f"上面 {len(listed)} 個程式", top),
+            *([row(f"其他 {len(small)} 個程式", sum(small), "每個都不到 100 MB")] if small else []),
+            row("沒有算到程式頭上的", rest, "整張卡用掉、但 Windows 沒有說是哪個程式的，可能是驅動程式或系統留著的"),
+            row("合計（整張卡已用）", used)]
+
+
 def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: dict,
          levels: dict[str, str]) -> list[dict | None]:
     hw = parts[0]
@@ -324,11 +347,12 @@ def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
     bars = {"label": "各部分", "unit": "%", "max": 100, "items": engines}
     clocks = [_reading(p.one("Clock", "GPU Core"), "核心時脈"), _reading(p.one("Clock", "GPU Memory"), "顯存時脈")]
     capacity = total.value if total is not None and total.value else None      # 顯存容量（MB）
-    vram = [_reading(possible(p.one("SmallData", "GPU Memory Used"), capacity), "已用"),
+    used = possible(p.one("SmallData", "GPU Memory Used"), capacity)
+    d3d_used = possible(p.one("SmallData", "D3D Dedicated Memory Used"), capacity)     # 整張卡的，不是各程式加總
+    vram = [_reading(used, "已用"),
             _reading(possible(p.one("SmallData", "GPU Memory Free"), capacity), "可用"),
             _reading(possible(p.one("Load", "GPU Memory"), 100), "使用率"),
-            _reading(possible(p.one("SmallData", "D3D Dedicated Memory Used"), capacity), "程式用掉的顯存",
-                     "Windows 統計各程式用掉的顯存"),
+            _reading(d3d_used, "Windows 統計的已用", "Windows 數的整張卡用量，跟「已用」差不多；各程式用多少看「顯存被誰佔用」"),
             _reading(p.one("SmallData", "D3D Shared Memory Used"), "借用的系統記憶體", "顯存不夠時借用系統記憶體的量")]
     power = [_reading(p.one("Power", "GPU Package", "GPU Power"), "功耗"),
              _reading(p.one("Load", "GPU Power"), "功耗佔額定", "目前功耗是額定功耗的幾 %，瞬間超過 100% 是正常的"),
@@ -352,8 +376,12 @@ def _gpu(dev: dict, parts: list[RawHardware], tree: list[RawHardware], specs: di
             if capacity:
                 value, unit = _bytes(whole)
                 ranking["total"] = {"value": value, "unit": unit}
+            card = used or d3d_used
+            summary = _vram_summary(specs["gpuProcesses"], big, card.value * 2**20 if card and card.value else None)
+            if summary:
+                ranking["summary"] = summary
         note = ("Windows 統計各程式實際放在顯存裡的量，只列超過 100 MB 的；工作管理員的數字連沒放在顯存裡的也算，"
-                "會比這裡大。加起來比「已用」少，差的部分 Windows 沒有算到程式頭上；系統程式沒有「關閉」")
+                "會比這裡大。系統程式沒有「關閉」")
         users = _section("顯存被誰佔用", (), note if items else note + "；目前沒有程式超過", measure="data",
                          ranking=ranking, keep=True)
     fans = _fan_table(p)

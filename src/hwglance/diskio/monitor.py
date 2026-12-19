@@ -105,13 +105,23 @@ class DiskIoMonitor:
                 idle = self.process_io.idle_seconds() > 300
             except OSError:
                 idle = None
+            self.tracker.process_source = getattr(self.process_io, "source", None) or "logical"
             self.tracker.add_processes(now, readings, idle)
 
         self._drain()
         # 感測執行緒可能在查程式期間送來比 now 新的讀數。
         now = max(now, self.tracker.disk_time or now)
         settings = self.settings()
-        reports, recent = self.tracker.reports(now, settings, self._names)
+        memory_load = None
+        try:
+            services = getattr(self.process_io, "services", None)
+            if services is not None:
+                self.tracker.services = {pid: tuple(name for name, _ in rows) for pid, rows in services().items()}
+            load = getattr(self.process_io, "memory_load", None)
+            memory_load = load() if load is not None else None
+        except OSError as exc:
+            log.debug("讀不到服務清單或記憶體用量：%s", exc)
+        reports, recent = self.tracker.reports(now, settings, self._names, memory_load)
         display = getattr(self.process_io, "display_names", None)
         if display is not None:
             self._names = {key: name for key, name in self._names.items() if key in self.tracker.processes}
@@ -119,9 +129,10 @@ class DiskIoMonitor:
             keys = {p.key for p in readings if (p.pid, p.exe.lower()) in shown and p.key not in self._names}
             if keys:
                 self._names.update(display(readings, keys))
-                reports, recent = self.tracker.reports(now, settings, self._names)
+                reports, recent = self.tracker.reports(now, settings, self._names, memory_load)
 
-        self._pending.extend(self.tracker.alerts(now, settings, reports["1h"]["disks"], recent))
+        self._pending.extend(self.tracker.alerts(now, settings, reports["1h"]["disks"], recent,
+                                                 reports["1h"]["patterns"]))
         if not settings.notify:
             self._pending.clear()
         alerts = list(self.tracker.days.get(day_at(now), {}).get("alerts", []))

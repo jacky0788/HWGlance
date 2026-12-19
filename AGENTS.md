@@ -28,8 +28,9 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/sensors/blackbox.py` | 黑盒子（SPEC D26）：每 2 秒把主要讀數寫進 `data/blackbox/日期.jsonl`（寫檔在自己的執行緒、每 5 秒 fsync、留 7 天）、讀一段時間給事件頁（`GET /api/blackbox`）；`DemoBlackBox` 是示範用、算出來的；`tests/test_blackbox.py` |
 | `src/hwglance/diskio/__init__.py` | SSD 長時間讀寫監控套件（SPEC D37） |
 | `src/hwglance/diskio/tracker.py` | 硬碟與程式的分鐘／每日累計、持續寫入、閒置時段、壽命估計及警示；時間與讀數都由呼叫方提供 |
-| `src/hwglance/diskio/windows.py` | 64 位元 Windows 一次取得程式 I/O 累計，另讀最後輸入時間；顯示名稱沿用顯存排行 |
+| `src/hwglance/diskio/windows.py` | 64 位元 Windows 一次取得程式真的讀寫硬碟的累計（SPEC D39；不要換回 Transfer 計數，管線也會算進去），另讀最後輸入時間；顯示名稱沿用顯存排行 |
 | `src/hwglance/diskio/known.py` | 依執行檔名比對新聞案例 |
+| `src/hwglance/diskio/situations.py` | 高寫入是哪種狀況（SPEC D38）：持續寫入量（每分鐘中位數 × 60）、爆量分類（更新／下載安裝／複製）、分頁檔、定期大量寫入；純函式，`tests/test_diskio_situations.py` |
 | `src/hwglance/diskio/store.py` | 每日記錄存到 `data/diskio/`，寫暫存檔再換名，留 90 天 |
 | `src/hwglance/diskio/monitor.py` | 訂閱硬碟讀數，每 10 秒背景取樣程式、更新快取與通知，定期存檔；`GET /api/diskio` 讀快取 |
 | `src/hwglance/diskio/demo.py` | 用假的計數跑同一套邏輯，提供 30 天示範資料；`tests/test_diskio.py` |

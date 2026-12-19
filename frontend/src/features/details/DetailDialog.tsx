@@ -89,9 +89,11 @@ function Bars({ bars, tone }: { bars: DetailBars; tone: MeasureOrNone }) {
   );
 }
 
-// 排行：名次、名稱、用量，下面一條佔總量的長條（有總量時再寫佔幾 %）；程式可以關的多一顆「關閉」（RankingItem）
+// 排行：名次、名稱、用量，下面一條佔總量的長條（有總量時再寫佔幾 %）；程式可以關的多一顆「關閉」（RankingItem）。
+// 最下面的合計把排行補到等於整張卡的「已用」（SPEC D40）
 function Ranking({ ranking }: { ranking: DetailRanking }) {
   return (
+    <>
     <ol className="m-0 mt-2.5 p-0 list-none space-y-2.5">
       {ranking.items.map((item, i) => (
         // 每秒重排，key 用 pid（確認到一半時跟著那個程式走）；沒有 pid 的照舊用位置＋名稱
@@ -99,6 +101,22 @@ function Ranking({ ranking }: { ranking: DetailRanking }) {
           total={ranking.total != null} />
       ))}
     </ol>
+    {ranking.summary ? (
+      <dl className="m-0 mt-3 border-t border-line pt-2 space-y-1.5 text-sm">
+        {ranking.summary.map((row, i, all) => (
+          <div key={i} className={`flex items-baseline justify-between gap-3 ${i === all.length - 1 ? "border-t border-line pt-1.5 font-semibold" : ""}`}>
+            <dt className="min-w-0">
+              {row.label}
+              {row.note ? <span className="block text-xs text-fg-subtle">{row.note}</span> : null}
+            </dt>
+            <dd className="m-0 shrink-0 num">
+              {number(row.value)}<span className="ml-1 text-xs font-normal text-fg-subtle">{row.unit}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    ) : null}
+    </>
   );
 }
 

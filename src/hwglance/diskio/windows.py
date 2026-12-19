@@ -5,6 +5,7 @@ import ctypes
 import os
 import struct
 import sys
+import time
 from collections.abc import Iterable
 
 from .. import system
@@ -27,15 +28,47 @@ PARENT_PID = 0x58
 READ_TRANSFER = 0xE8
 WRITE_TRANSFER = 0xF0
 HEADER_SIZE = 0x100
+# 上面的 Transfer 是程式呼叫寫入的量，管線、程式間傳資料也算。執行緒清單後面接著 PROCESS_DISK_COUNTERS：
+# BytesRead、BytesWritten、ReadOperationCount、WriteOperationCount、FlushOperationCount，只算真的讀寫硬碟的量。
+# 2026-12-19 真機：HYPHelper 一分鐘 Transfer 60 MB、硬碟 0（SPEC D39）。沒有這段的 Windows 退回 Transfer。
+THREAD_COUNT = 0x04
+THREAD_SIZE = 0x50
+DISK_COUNTERS_SIZE = 40
 
 
 class LastInput(ctypes.Structure):
     _fields_ = [("size", ctypes.c_uint32), ("tick", ctypes.c_uint32)]
 
 
+class MemoryStatus(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
+        (name, ctypes.c_uint64) for name in ("total", "avail", "page_total", "page_avail", "virtual_total",
+                                             "virtual_avail", "extended")]
+
+
+SERVICES_TTL = 60
+
+
 class WindowsProcessIo:
     def __init__(self) -> None:
         self._buffer = None
+        self.source: str | None = None       # disk／logical，第一次取樣決定後不換（兩種累計不能相減）
+        self._services: dict[int, list[tuple[str, str]]] = {}
+        self._services_at = float("-inf")
+
+    def services(self) -> dict[int, list[tuple[str, str]]]:
+        """pid → 服務（svchost 跑的是什麼），一分鐘查一次。"""
+        now = time.monotonic()
+        if now - self._services_at >= SERVICES_TTL:
+            self._services, self._services_at = system.services_by_pid(), now
+        return self._services
+
+    def memory_load(self) -> float | None:
+        """實體記憶體用了幾 %（判斷 System 一直寫是不是分頁檔）。"""
+        status = MemoryStatus(ctypes.sizeof(MemoryStatus))
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return float(status.load)
 
     def _open(self) -> None:
         if sys.platform != "win32" or ctypes.sizeof(ctypes.c_void_p) != 8:
@@ -72,7 +105,7 @@ class WindowsProcessIo:
     def _parse(self, length: int, only_pid: int | None) -> list[ProcessReading]:
         buffer = self._buffer
         base, offset = ctypes.addressof(buffer), 0
-        out = []
+        rows = []
         while offset + HEADER_SIZE <= length <= len(buffer):
             step = struct.unpack_from("<I", buffer, offset + NEXT_ENTRY)[0]
             pid = struct.unpack_from("<Q", buffer, offset + PID)[0]
@@ -88,15 +121,28 @@ class WindowsProcessIo:
                     start = pointer - base
                     exe = buffer[start:start + size].decode("utf-16-le", errors="replace")
                     exe = exe.replace("\\", "/").rsplit("/", 1)[-1]
-                out.append(ProcessReading(pid, created, exe or ("System" if pid == 4 else ""), read, write, parent))
+                extra = offset + HEADER_SIZE + THREAD_SIZE * struct.unpack_from("<I", buffer, offset + THREAD_COUNT)[0]
+                end = offset + step if step else length
+                if size and base + offset <= pointer < base + end:
+                    end = pointer - base            # 名稱接在計數後面；舊版 Windows 沒有計數，名稱直接接在執行緒後面
+                disk = struct.unpack_from("<QQ", buffer, extra) if extra + DISK_COUNTERS_SIZE <= end else None
+                rows.append((pid, created, exe or ("System" if pid == 4 else ""), read, write, parent, disk))
                 if only_pid is not None:
-                    return out
+                    return self._readings(rows)
             if not step:
-                return out
+                return self._readings(rows)
             if step < HEADER_SIZE:
                 break
             offset += step
         raise OSError("程式計數資料的長度不正確。")
+
+    def _readings(self, rows: list[tuple]) -> list[ProcessReading]:
+        if self.source is None and rows:
+            self.source = "disk" if all(row[6] is not None for row in rows) else "logical"
+        if self.source != "disk":
+            return [ProcessReading(*row[:6]) for row in rows]
+        return [ProcessReading(pid, created, exe, *disk, parent)
+                for pid, created, exe, _, _, parent, disk in rows if disk is not None]
 
     def idle_seconds(self) -> float:
         if self._buffer is None:
@@ -109,4 +155,5 @@ class WindowsProcessIo:
     def display_names(self, readings: Iterable[ProcessReading], keys: set[ProcessKey]) -> dict[ProcessKey, str]:
         table = {p.pid: (p.exe, p.parent) for p in readings}
         me = os.getpid()
-        return {p.key: system.process_name(p.pid, table, me) for p in readings if p.key in keys}
+        services = self.services()
+        return {p.key: system.process_name(p.pid, table, me, services=services) for p in readings if p.key in keys}

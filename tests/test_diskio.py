@@ -207,10 +207,18 @@ def test_disk_alert_lists_top_writers():
     assert "backup.ps1" not in saved and "powershell.exe 24.0 GB（8 分鐘）、chat.exe 5.4 GB" in saved   # 存檔不留腳本名稱
 
 
-def test_disk_without_alert_has_no_writers():
+def test_disk_writers_only_with_alert_or_situation():
+    # 短時間寫很多：不警示，但標成「短時間大量寫入」並列出是誰（SPEC D38）
     tracker = Tracker(NOW)
     at = feed(tracker, speed=100 * GB / 900, writing=900)
-    assert report(tracker, at)["disks"][0]["writers"] == []
+    disk = report(tracker, at)["disks"][0]
+    assert disk["level"] == "ok" and [s["kind"] for s in disk["situations"]] == ["burst"]
+    assert [w["name"] for w in disk["writers"]] == ["writer"]
+    # 沒什麼在寫：不列
+    tracker = Tracker(NOW)
+    at = feed(tracker, speed=MB, writing=60)
+    disk = report(tracker, at)["disks"][0]
+    assert disk["situations"] == [] and disk["writers"] == []
 
 
 def test_pid_reuse_counter_reset_and_grouping():

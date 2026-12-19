@@ -45,16 +45,23 @@ def _process(row: object) -> bool:
 
 
 def _alert(row: object) -> bool:
-    return (isinstance(row, dict) and _number(row.get("time")) and row.get("kind") in ("disk", "process")
+    return (isinstance(row, dict) and _number(row.get("time")) and row.get("kind") in ("disk", "process", "periodic")
             and row.get("level") in ("warn", "hot")
             and all(isinstance(row.get(key), str) for key in ("id", "name", "text")))
+
+
+def _burst(row: object) -> bool:
+    return (isinstance(row, list) and len(row) == 5 and isinstance(row[0], str) and isinstance(row[1], str)
+            and type(row[2]) is int and type(row[3]) is int and _number(row[4]))
 
 
 def _valid(data: object) -> bool:
     return (isinstance(data, dict) and isinstance(data.get("disks"), dict) and isinstance(data.get("processes"), dict)
             and all(map(_disk, data["disks"].values())) and all(map(_process, data["processes"].values()))
             and _pair(data.get("other")) and isinstance(data.get("alerts"), list) and all(map(_alert, data["alerts"]))
-            and isinstance(data.get("notified"), list) and all(isinstance(n, str) for n in data["notified"]))
+            and isinstance(data.get("notified"), list) and all(isinstance(n, str) for n in data["notified"])
+            # 2026-12-18 以前的檔沒有 bursts（SPEC D38）
+            and isinstance(data.get("bursts", []), list) and all(map(_burst, data.get("bursts", []))))
 
 
 def compact(data: dict) -> dict:
@@ -81,7 +88,7 @@ class DiskIoStore:
         except (OSError, ValueError, RecursionError) as exc:
             log.warning("讀不到硬碟讀寫記錄 %s：%s", day, exc)
             return None
-        return {key: data[key] for key in empty_day()}
+        return {key: data.get(key, default) for key, default in empty_day().items()}
 
     def save(self, day: date, data: dict) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)

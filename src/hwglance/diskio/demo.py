@@ -35,13 +35,16 @@ class DemoDiskIo:
         steady = at > end - 3600
         download = 40 * GB / 900 if end - 7200 < at <= end - 6300 else 0
         chrome = 180_000 if at // 60 % 5 == 0 else 15_000
+        # 最近 1 小時裡 Windows 更新 7 分鐘寫 8 GB（2026-12-18 真機那種，SPEC D38：只顯示、不警示）
+        update = 8 * GB / 420 if end - 2400 < at <= end - 1980 else 0
+        fetch = 3 * GB / 120 if end - 2520 < at <= end - 2400 else 0
         programs = [(10_000, 5 * MB if steady else 0), (130_000, download), (250_000, chrome),
-                    (200_000, 115_000), (850_000, 0), (3000, 2000)]
+                    (200_000, 115_000), (850_000, 0), (3000, 2000), (0, update), (0, fetch)]
         disks = dict(DRIVE_IO_RATES)
         read, write = disks[NVME]
         disks[NVME] = read, write if steady else write - 5 * MB
         read, write = disks[DOWNLOAD_DISK]
-        disks[DOWNLOAD_DISK] = read, write + download
+        disks[DOWNLOAD_DISK] = read, write + download + update + fetch
         return at, steady, programs, disks
 
     @staticmethod
@@ -50,10 +53,19 @@ class DemoDiskIo:
         start = end - 3 * 3600
         today = day_at(end)
         tracker = Tracker(start)
+        tracker.process_source = "disk"
         programs = [
             (112, "NVDisplay.Container.exe"), (113, "steam.exe"), (114, "chrome.exe"),
-            (4, "System"), (115, "MsMpEng.exe"), (116, "HWGlance.exe"),
+            (4, "System"), (115, "MsMpEng.exe"), (116, "HWGlance.exe"), (117, "TiWorker.exe"),
+            (118, "svchost.exe"),
         ]
+        tracker.services = {118: ("wuauserv",)}
+        names = {(118, 1): "svchost（Windows Update）"}
+        # 今天稍早：備份腳本每 3 小時整批寫 4 GB（2026-12-13 真機那種，SPEC D38 的「定期大量寫入」）
+        first_burst = end // 60 - 60 * 10
+        tracker.days[today] = {**empty_day(), "bursts": [
+            ["powershell.exe", "powershell.exe", first_burst + 180 * k, first_burst + 180 * k + 8, 4 * GB]
+            for k in range(3)]}
         samples = [DemoDiskIo._sample(at, end) for at in range(start, end + 1, 10)]
         drives = []
         for hid, name, _, _, _, capacity in DRIVES:
@@ -109,8 +121,8 @@ class DemoDiskIo:
             tracker.add_disks(at, readings, rate_delta(previous, at, readings))
             tracker.trim(at)
             previous = at
-        reports, processes = tracker.reports(end, settings)
-        tracker.alerts(end, settings, reports["1h"]["disks"], processes)
+        reports, processes = tracker.reports(end, settings, names, 62.0)
+        tracker.alerts(end, settings, reports["1h"]["disks"], processes, reports["1h"]["patterns"])
         alerts = list(tracker.days.get(today, {}).get("alerts", []))
         for view in reports.values():
             view["alerts"] = alerts

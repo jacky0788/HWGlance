@@ -10,6 +10,12 @@ export const DISK_IO_LEVEL = {
   collecting: { label: "收集中", style: "level-none" },
 };
 
+export const tagClass = "rounded-md bg-surface-2 px-1.5 py-0.5";
+export const ignoreButton = "shrink-0 rounded-lg border border-line px-2 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg cursor-pointer disabled:opacity-50";
+
+// 短時間大量寫入的程式屬於哪種工作（後端 situations.kind_of）
+export const CATEGORY_LABEL = { update: "Windows 更新", install: "下載／安裝", copy: "複製／解壓縮" };
+
 export const levelBadgeClass = "rounded-full bg-(--level-soft) px-2 py-0.5 text-xs font-semibold text-(--level)";
 
 const tenths = new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 1 });
