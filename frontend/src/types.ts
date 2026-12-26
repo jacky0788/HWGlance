@@ -1,7 +1,7 @@
 // /api/snapshot 的形狀。後端在 src/hwglance/sensors/normalize.py 與 service.py；欄位改了兩邊一起改。
 
 export type Level = "ok" | "warm" | "hot" | "none";
-export type Kind = "cpu" | "gpu" | "board" | "cooler" | "memory" | "storage" | "psu" | "other";
+export type Kind = "cpu" | "gpu" | "board" | "cooler" | "memory" | "storage" | "network" | "psu" | "other";
 
 export interface Temp {
   id: string;
@@ -12,6 +12,8 @@ export interface Temp {
   min: number | null;
   max: number | null;
   level: Level;
+  warm: number; // 到這個溫度算偏高（°C，每種硬體不同，設定頁可以改）
+  hot: number; // 到這個溫度算過熱
 }
 
 export interface Stat {
@@ -56,6 +58,8 @@ export interface Tile {
   max: number | null;
   level: Level;
   role: string;
+  warm: number; // 門檻，同 Temp
+  hot: number;
 }
 
 export interface Source {
@@ -78,6 +82,25 @@ export interface Snapshot {
   prefs: { unit: Unit; colors?: Record<string, string> }; // colors：只有改過的卡片顏色
   devices: Device[];
   overview: Tile[];
+  network: NetworkStatus | null; // null＝讀不到
+}
+
+// 網路卡現在的收送量（後端 network.py）；速度是位元組/秒，null＝還不知道。包含區域網路，不是測速
+export interface NetworkStatus {
+  down: number | null;
+  up: number | null;
+  peakDown: number | null; // HWGlance 開啟以來
+  peakUp: number | null;
+  totalDown: number;
+  totalUp: number;
+  adapters: {
+    name: string;
+    model: string;
+    wifi: boolean;
+    link: number | null; // 連線速度，位元/秒
+    down: number | null;
+    up: number | null;
+  }[]; // 連著線的實體網路卡
 }
 
 // /api/settings（後端 api/app.py 的 settings_payload）。門檻一律 °C：[偏高, 過熱]

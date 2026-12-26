@@ -101,8 +101,8 @@ def test_settings_api(client):
 
 def test_settings_api_colors(client):
     s = client.get("/api/settings").json()
-    assert s["colors"] == s["colorDefaults"] == {"cpu": "blue", "gpu": "purple", "board": "teal", "memory": "pink",
-                                                 "storage": "sky"}
+    assert s["colors"] == s["colorDefaults"] == {"cpu": "blue", "gpu": "purple", "board": "silver", "memory": "pink",
+                                                 "storage": "sky", "network": "silver"}
     assert "lime" in s["presets"] and s["colorLabels"]["gpu"] == "顯示卡"
     body = {"unit": "C", "interval": 1, "closeToTray": True, "bands": s["bands"],
             "colors": {**s["colors"], "gpu": "#33AA77"}}

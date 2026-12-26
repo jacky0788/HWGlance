@@ -51,6 +51,17 @@ def test_custom_bands_override_defaults(tree):
     assert snap["overview"][0]["level"] == "hot"
 
 
+def test_every_temperature_carries_its_own_thresholds(tree):
+    # 畫面上的橫條、儀表靠這兩個數字畫「偏高」「過熱」的位置（SPEC D42）
+    snap = normalize(tree, {"hdd": Band(40, 50)})
+    bands = {t["label"]: (t["warm"], t["hot"]) for t in snap["overview"]}
+    assert bands["CPU"] == (80, 90) and bands["GPU 熱點"] == (95, 105) and bands["KIOXIA-EXCERIA G2"] == (60, 70)
+    assert bands["TOSHIBA DT02ABA400"] == (40, 50)     # 使用者在設定改過的
+    temps = {t["id"]: t for d in snap["devices"] for t in d["temps"]}
+    assert all((temps[t["id"]]["warm"], temps[t["id"]]["hot"]) == (t["warm"], t["hot"]) for t in snap["overview"])
+    assert all(t["warm"] < t["hot"] for t in temps.values())
+
+
 def test_devices_are_ordered_and_memory_is_merged(tree):
     snap = normalize(tree)
     kinds = [d["kind"] for d in snap["devices"]]

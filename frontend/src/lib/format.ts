@@ -48,6 +48,24 @@ export interface Shown {
   note?: string;
 }
 
+/** 網路速度（位元組/秒）→ Kbps／Mbps／Gbps，跟網路方案、工作管理員同單位；迷你模式的 _speed 也這樣分 */
+export function speed(bytesPerSecond: number | null): Shown {
+  if (bytesPerSecond == null) return { value: "—", unit: "" };
+  return bits(bytesPerSecond * 8);
+}
+
+export function bits(perSecond: number): Shown {
+  if (perSecond < 1e6) return { value: int.format(perSecond / 1e3), unit: "Kbps" };
+  if (perSecond < 1e9) return { value: (perSecond < 1e7 ? one : int).format(perSecond / 1e6), unit: "Mbps" };
+  return { value: plain.format(Math.round(perSecond / 1e7) / 100), unit: "Gbps" };
+}
+
+/** 同一個速度換成下載檔案時看到的單位：KB/s、MB/s（十進位，1 MB/s＝8 Mbps） */
+export function fileSpeed(bytesPerSecond: number | null): string {
+  if (bytesPerSecond == null) return "—";
+  return bytesPerSecond < 1e6 ? `${int.format(bytesPerSecond / 1e3)} KB/s` : `${one.format(bytesPerSecond / 1e6)} MB/s`;
+}
+
 export function stat(s: Stat, kind: Kind): Shown {
   switch (s.unit) {
     case "MHz":

@@ -21,7 +21,7 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/sensors/lhm.py` | **唯一碰 .NET 的地方**：載入 DLL（CLR 啟動前設 `CSE_POLICY`，存取違規才接得到）、開關各類硬體、一層層更新（LHM 的 `Motherboard.Update()` 是空的，Super I/O 要自己更新）、把硬體樹轉成 `RawHardware`；某一類讀失敗交給 `guard.py` 停讀、到時候 `Is*Enabled` 關掉重開；`specs()` 讀規格（SMBIOS＋WMI 的硬碟與顯示卡驅動） |
 | `src/hwglance/sensors/demo.py` | 示範資料：照這台電腦 2026-10-31 的 probe 模擬，名稱、Identifier、順序跟 LHM 一樣；`IntelLaptopDemo`（`--demo-profile intel-laptop`）是另一種電腦：Intel 12 代筆電（效能核／節能核、內顯＋筆電獨顯、電池、主機板沒有感測器），名稱照 LHM 原始碼 |
 | `src/hwglance/sensors/model.py` | `RawHardware`／`RawSensor`（LHM 與示範資料共用的形狀） |
-| `src/hwglance/sensors/normalize.py` | 整理：分類、總覽磚塊、主溫度、負載／時脈／功耗、風扇。純函式，`tests/test_normalize.py` 用假樹測 |
+| `src/hwglance/sensors/normalize.py` | 整理：分類、溫度總覽、主溫度、負載／時脈／功耗、風扇；每個溫度帶著自己的門檻（`warm`、`hot`，前端畫橫條用）。純函式，`tests/test_normalize.py` 用假樹測 |
 | `src/hwglance/sensors/details.py` | 點硬體跳出的詳細資訊：規格＋所有讀數分段（規格、溫度、負載…），中文名稱、單位、一句說明；每段帶 `measure`（量的是什麼，前端配圖示與顏色），「顯存被誰佔用」是 `ranking`；挑剩的放「其他讀數」（每行自己帶 `measure`）。純函式，`tests/test_details.py` 用示範資料測 |
 | `src/hwglance/sensors/labels.py`、`thresholds.py` | 英文感測器名稱 → 中文；溫度門檻（正常／偏高／過熱） |
 | `src/hwglance/sensors/history.py`、`service.py` | 最近 10 分鐘的歷史；背景執行緒＋快照快取（硬碟每 10 輪才讀一次） |
@@ -45,6 +45,7 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/fps.py` | 遊戲 FPS：跑 PresentMon（`vendor/presentmon`）讀 CSV，前景程式最近 1 秒的 FPS、幀時間、10 秒的 1% Low；只在迷你模式開著、有勾 FPS 時才跑；`DemoFps` 示範用；`tests/test_fps.py` 用假的輸出測 |
 | `src/hwglance/processes.py` | 關閉別的程式（SPEC D31，顯存排行旁的「關閉」）：`Offers`（只收自己列出來的 pid＋啟動時間）、`protected_reason`（系統程式、服務、關鍵程式、自己不給關）、`pick_target`（沒視窗的子程式只往上找同一個執行檔，WebView2 到用它的程式）、`WindowsProcesses`（WM_CLOSE 好好關／TerminateProcess 強制結束、寫 `data/actions.log`）、`DemoProcesses`（示範資料一律用這個）；`tests/test_processes.py` |
 | `src/hwglance/memory.py` | 記憶體的組成與「釋放記憶體」（SPEC D32）：`compose`（計數器 → 各段，純函式）、`Counters`（一直開著的 PDH 查詢）、`trim_targets`（跳過核心、壓縮區、前景程式）、`MemoryTool`（`status` 只讀；`release` 收回工作集＋系統管理員時清待命快取、20 秒一次、寫 actions.log；每個 Windows 呼叫都能換成假的）、`DemoMemory`；`tests/test_memory.py` |
+| `src/hwglance/network.py` | 網路速度（SPEC D41）：`read_adapters` 用 `GetIfTable2` 讀連著線的實體網路卡的累計收送量（免管理員、不連網）、`NetworkMeter` 相減算速度、`network_history` 折線圖的值；`DemoNetwork` 示範資料一律用這個；`tests/test_network.py` |
 | `src/hwglance/tempfiles.py` | 暫存資料夾裡被鎖住的檔（SPEC D33）：`TempCleaner`（`scan` 掃超過 1 天的檔、分可以刪／被鎖住／沒權限，鎖住的用 `lockers`（重新啟動管理員）找程式、記進 processes 的 Offers；`clean` 只刪那次掃描的；`boot_delete` 只限使用者自己的暫存）、`delete_safely`（開檔→查真路徑還在暫存裡、不是重新剖析點→對同一個控制代碼標記刪除）、`DemoTemp`；`tests/test_tempfiles.py` |
 | `src/hwglance/instance.py` | 單一執行個體：`data/instance.json`＋`python -m hwglance --activate [--mode mini]` |
 | `src/hwglance/probe.py` | 探測工具（`probe.bat`）：列出讀得到的所有感測器 |
@@ -57,10 +58,10 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `docs/images/dashboard.webp` | ProjectHub 卡片的封面（示範資料的主畫面截圖，16:10） |
 | ProjectHub 的 `registry/hwglance/project.toml` | 登錄到 ProjectHub（只有「啟動」一個按鈕）；要改照 ProjectHub 的 `docs/SOP-edit-project.md` |
 | `frontend/src/pages/` | `Dashboard.tsx` 主畫面（即時監控，`#live`）、`Events.tsx` 事件記錄頁（`#events`）、`Temp.tsx` 暫存檔頁（`#temp`，掃描、刪除、被鎖住的程式；`App.tsx` 的 `usePage` 看網址切換），只負責排版；迷你模式不是網頁（後端 `mini/`），「迷你模式」按鈕是叫 `POST /api/ui/open` |
-| `frontend/src/features/` | `overview/`（總覽磚塊）、`devices/`（CPU／GPU 大卡、主機板、記憶體（`MemoryBreakdown.tsx` 組成長條＋釋放）、硬碟）、`details/`（點硬體跳出的詳細資訊視窗，原生 `<dialog>`，開著時跟著快照每秒抓 `/api/device`；`RankingItem.tsx` 是顯存排行的一行＋「關閉」）、`processes/`（`CloseProcess.tsx`：「關閉程式」的整套流程——先問、原地確認、關不掉才問強制結束；顯存排行與暫存檔頁共用，**要關程式就用這個**）、`events/`（事件頁的摘要與篩選、清單（零星的收成一行）、`BlackBox.tsx` 點開一件事時的黑盒子讀數、`useEvents.ts` 抓 `/api/events` 與頂端列的 7 天徽章）、`status/`（頂端列與分頁、提醒、底部）、`settings/`（設定面板；`MiniSection.tsx` 是迷你模式那一段） |
-| `frontend/src/components/` | `TempGauge`（弧形儀表）、`Sparkline`（折線）、`Card`（給 `onOpen` 就整張可點、標題列有「詳細」按鈕）、`Readout`（數值格與清單列）、`Segmented`（分段按鈕） |
-| `frontend/src/lib/` | `api.ts`（唯一發請求的地方）、`useSnapshot.ts`（每秒抓、看不到就停）、`useHistory.ts`、`format.ts`（溫度一律傳 °C 進來，顯示時才換 °F）、`prefs.ts`（溫度單位的 context）、`colors.ts`（設定的卡片顏色寫到 `<html>` 的 `--kind-*`，只寫改過的）、`measures.ts`（數值量的是什麼 → 圖示，卡片與詳細資訊共用）、`bridge.ts`（桌面視窗的切換／關閉） |
-| `frontend/src/styles/tokens.css` | 顏色與字級，全站視覺只在這裡調；溫度三色 `--ok`／`--warm`／`--hot`；硬體種類色 `--kind-*`（預設指向調色盤 `--swatch-*`，設定頁可換；外層加 `kind-cpu` 這類 class）用在圖示與裝飾（`--deco`：磚塊色條、儀表、走勢、長條）；數值的種類色 `--m-*`（負載、時脈、功耗、風扇、容量，外層加 `m-load` 這類 class，SPEC D28）；**溫度數字只用 `--level`（綠黃紅），不要套種類色**，外框也不要上色（使用者兩次糾正，SPEC D22） |
+| `frontend/src/features/` | `overview/`（溫度總覽：一句話＋溫度表，SPEC D42）、`devices/`（CPU／GPU 大卡、主機板、記憶體（`MemoryBreakdown.tsx` 組成長條＋釋放）、硬碟、網路 `NetworkCard.tsx`（沒有詳細視窗））、`details/`（點硬體跳出的詳細資訊視窗，原生 `<dialog>`，開著時跟著快照每秒抓 `/api/device`；`RankingItem.tsx` 是顯存排行的一行＋「關閉」）、`processes/`（`CloseProcess.tsx`：「關閉程式」的整套流程——先問、原地確認、關不掉才問強制結束；顯存排行與暫存檔頁共用，**要關程式就用這個**）、`events/`（事件頁的摘要與篩選、清單（零星的收成一行）、`BlackBox.tsx` 點開一件事時的黑盒子讀數、`useEvents.ts` 抓 `/api/events` 與頂端列的 7 天徽章）、`status/`（頂端列與分頁、提醒、底部）、`settings/`（設定面板；`MiniSection.tsx` 是迷你模式那一段） |
+| `frontend/src/components/` | `HeatBar`（溫度橫條）、`TempGauge`（弧形儀表）、`Meter`（用了幾成的長條）、`Sparkline`（折線）、`Card`（種類色標題列；給 `onOpen` 就整張可點、標題列有「詳細」按鈕）、`Readout`（卡片裡的一列數值）、`RowName`（表格的名稱＋小字，放不下就不顯示小字）、`Segmented`（分段按鈕） |
+| `frontend/src/lib/` | `api.ts`（唯一發請求的地方）、`useSnapshot.ts`（每秒抓、看不到就停）、`useHistory.ts`、`format.ts`（溫度一律傳 °C 進來，顯示時才換 °F）、`prefs.ts`（溫度單位的 context）、`colors.ts`（設定的卡片顏色寫到 `<html>` 的 `--kind-*`，只寫改過的）、`heat.ts`（溫度離上限多近，橫條與儀表共用同一把尺）、`measures.ts`（數值量的是什麼 → 圖示，卡片與詳細資訊共用；顏色只有詳細資訊用）、`bridge.ts`（桌面視窗的切換／關閉） |
+| `frontend/src/styles/tokens.css` | 顏色與字級，全站視覺只在這裡調；溫度三色 `--ok`／`--warm`／`--hot`；硬體種類色 `--kind-*`（預設指向調色盤 `--swatch-*`，設定頁可換；外層加 `kind-cpu` 這類 class）用在標題列、圖示與裝飾（`--deco`：溫度橫條、儀表、走勢）；數值的種類色 `--m-*`（外層加 `m-load` 這類 class，SPEC D28）只給詳細資訊用，**監控頁的數字不上色、不要再加新的顏色**（SPEC D42）；**溫度數字只用 `--level`（綠黃紅），不要套種類色**，外框也不要上色（使用者兩次糾正，SPEC D22） |
 
 ## 硬性規則
 
@@ -85,12 +86,13 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
    新的溫度種類 → `thresholds.py` 的 `DEFAULTS` 與 `LABELS`；迷你模式的項目 → `mini/items.py` 的 `ITEMS`（設定頁照 `catalog()` 自己列）；
    `tokens.css` 深色的 `--swatch-*`、`--m-*`、等級色 → `mini/render.py` 的同名表（`test_palette_matches_tokens_css` 會擋）；
    詳細資訊的欄位（`details.py`）→ `types.ts` 的 `DeviceDetail`；規格的欄位（`lhm.specs`）→ `demo.specs` 要一樣；
-   調色盤（`settings.COLOR_PRESETS`、`COLOR_DEFAULTS`）→ `tokens.css` 的 `--swatch-*`、`--kind-*` 與 `lib/colors.ts` 的 `PRESET_NAMES`；
+   調色盤（`settings.COLOR_PRESETS`、`COLOR_DEFAULTS`）→ `tokens.css` 的 `--swatch-*`、`--kind-*`、`mini/render.py` 的 `KIND_DEFAULTS` 與 `lib/colors.ts` 的 `PRESET_NAMES`；
    新的 `measure`（`details.MEASURES`）→ `types.ts` 的 `Measure`、`lib/measures.ts`、`index.css` 的 `.m-*`；
    事件記錄的欄位（`events/incidents.py` 的 `incident`／`report`）→ `types.ts`；`catalog.WATCHED` 加來源 → 要有對應的規則
    （`test_watched_covers_every_rule` 會擋）；黑盒子記的鍵就是 `normalize.history_values`（改了舊檔照樣讀得到，
    說明寫在每個檔裡），回傳的欄位（`blackbox.summarize`）→ `types.ts` 的 `BlackBoxWindow`；
    記憶體組成的段（`memory.SEGMENTS`）→ `types.ts` 的 `MemorySegmentKey`、`MemoryBreakdown.tsx` 的 `SEGMENT_COLOR`、`tokens.css` 的 `--mem-*`；
+   網路速度的欄位（`network.py` 的 `read`）→ `types.ts` 的 `NetworkStatus`；`network_history` 的鍵 → `useHistory.ts`；單位的分法 → `mini/items.py` 的 `_speed` 與 `format.ts` 的 `speed` 要一樣；
    `/api/diskio` 的欄位 → `types.ts` 的 `DiskIoStatus`；
    `diskio` 設定欄位 → `settings.py` 的 `DiskIoSettings`／`diskio_from`／`diskio_json`、`api/app.py` 的 `SettingsBody`／`settings_payload`、
    `types.ts` 的 `DiskIoSettings`／`SettingsPayload`。

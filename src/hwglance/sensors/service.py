@@ -14,6 +14,7 @@ from typing import Protocol
 
 from .. import system
 from ..diskio.tracker import DiskReading
+from ..network import network_history
 from .details import device_details
 from .history import History
 from .model import RawHardware
@@ -40,11 +41,14 @@ def dumps(obj) -> bytes:
 class SensorService:
     def __init__(self, source: Source, *, interval: float = 1.0, slow_every: int = 10,
                  bands: dict[str, Band] | None = None, history_seconds: int = 600,
-                 env: dict | None = None) -> None:
-        """env：{"admin": bool, "pawnio": 版本或 None}；不給就在 open() 時查這台電腦（測試用假的）。
+                 env: dict | None = None, network=None) -> None:
+        """network：network.NetworkMeter 或 DemoNetwork（示範資料一定要用這個）；None＝不顯示網路速度。
+        env：{"admin": bool, "pawnio": 版本或 None}；不給就在 open() 時查這台電腦（測試用假的）。
 
         interval、bands、prefs 可以在執行中直接換（設定頁存檔時），下一輪就生效。"""
         self.source = source
+        self._network = network
+        self._network_failed = False
         self.interval = interval
         self.slow_every = max(1, slow_every)
         self.bands = bands
@@ -217,10 +221,11 @@ class SensorService:
         self._error = None
         self._sanity.clean(tree)                     # 讀錯的值在這裡擋掉，後面全部拿到的都是過濾後的（sanity.py）
         snap = normalize(tree, self.bands)
+        snap["network"] = self._read_network()
         now = time.time()
         snap.update(seq=self._ticks, time=round(now, 3), interval=self.interval, state=self._state,
                     source=self._source_info(), perf={"readMs": round(took_ms, 1)}, prefs=dict(self.prefs))
-        self.history.push(now, history_values(snap))
+        self.history.push(now, {**history_values(snap), **network_history(snap["network"])})
         encoded = dumps(snap)
         with self._lock:
             self._snap, self._json, self._raw = snap, encoded, tree
@@ -231,6 +236,17 @@ class SensorService:
                 traceback.print_exc()
 
     # ---- 快照的其他欄位 ----
+
+    def _read_network(self) -> dict | None:
+        if self._network is None:
+            return None
+        try:
+            return self._network.read()
+        except Exception:                            # noqa: BLE001 - 讀不到網路卡只是少一張卡片
+            if not self._network_failed:             # 每秒讀一次：只記第一次，免得洗版
+                self._network_failed = True
+                traceback.print_exc()
+            return None
 
     def _source_info(self) -> dict:
         env = self._env or {"admin": False, "pawnio": None}
@@ -249,7 +265,7 @@ class SensorService:
         return {"seq": 0, "time": None, "interval": self.interval, "state": self._state,
                 "source": {"kind": self.source.kind, "version": None, "admin": False, "pawnio": None,
                            "notes": [self._error] if self._error else []},
-                "perf": {}, "prefs": dict(self.prefs), "devices": [], "overview": []}
+                "perf": {}, "prefs": dict(self.prefs), "devices": [], "overview": [], "network": None}
 
     def _set_failed(self, message: str) -> None:
         self._state = "error"

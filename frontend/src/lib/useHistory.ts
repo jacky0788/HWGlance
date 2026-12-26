@@ -1,5 +1,5 @@
 // 折線圖的資料：打開時先拿後端記住的最近幾分鐘，之後每份新快照接一格上去。
-// 鍵跟後端 normalize.history_values 一樣：溫度的 id，或「硬體 id#load／#power」。
+// 鍵跟後端 normalize.history_values 一樣：溫度的 id，「硬體 id#load／#power」，或 network#down／#up（network.py）。
 import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "../types";
 import { api } from "./api";
@@ -13,6 +13,10 @@ function valuesOf(snap: Snapshot): Record<string, number | null> {
   for (const d of snap.devices) {
     for (const t of d.temps) out[t.id] = t.value;
     for (const s of d.stats) if (s.key === "load" || s.key === "power") out[`${d.id}#${s.key}`] = s.value;
+  }
+  if (snap.network) {
+    out["network#down"] = snap.network.down;
+    out["network#up"] = snap.network.up;
   }
   return out;
 }

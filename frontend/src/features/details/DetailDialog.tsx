@@ -1,7 +1,7 @@
-// 點總覽磚塊、卡片或硬碟那一列跳出的「詳細資訊」：規格＋所有讀數，分段、中文、附說明，開著時跟著快照一起更新。
+// 點溫度總覽或硬碟的一列、任何一張卡片跳出的「詳細資訊」：規格＋所有讀數，分段、中文、附說明，開著時跟著快照一起更新。
 // 內容由後端 src/hwglance/sensors/details.py 整理好（GET /api/device?id=），這裡只負責排版。
 // 每段一個框，標題前的圖示與數值顏色照這段量的是什麼（measure）；「顯存被誰佔用」是排行，長得跟讀數不一樣。
-import { CircuitBoard, Cpu, Droplets, Gpu, HardDrive, MemoryStick, Thermometer, X, Zap } from "lucide-react";
+import { CircuitBoard, Cpu, Droplets, EthernetPort, Gpu, HardDrive, MemoryStick, Thermometer, X, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
@@ -15,7 +15,7 @@ import type {
 } from "../../types";
 
 const ICONS: Record<Kind, LucideIcon> = {
-  cpu: Cpu, gpu: Gpu, board: CircuitBoard, cooler: Droplets, memory: MemoryStick, storage: HardDrive, psu: Zap,
+  cpu: Cpu, gpu: Gpu, board: CircuitBoard, cooler: Droplets, memory: MemoryStick, storage: HardDrive, network: EthernetPort, psu: Zap,
   other: Thermometer,
 };
 

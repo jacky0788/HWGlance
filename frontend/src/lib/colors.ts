@@ -2,10 +2,10 @@
 // 只把改過的寫到 <html> 的 --kind-* 上；沒改過的拿掉，用回 tokens.css 的預設（跟以前一模一樣）。
 import { useEffect } from "react";
 
-export const COLOR_KINDS = ["cpu", "gpu", "board", "memory", "storage"] as const;
+export const COLOR_KINDS = ["cpu", "gpu", "board", "memory", "storage", "network"] as const;
 
 export const PRESET_NAMES: Record<string, string> = {
-  blue: "藍", indigo: "靛", purple: "紫", pink: "粉紅", teal: "青綠", sky: "天藍", lime: "萊姆綠", silver: "銀白",
+  blue: "藍", indigo: "靛", purple: "紫", pink: "粉紅", teal: "青綠", sky: "天藍", lime: "萊姆綠", silver: "銀灰",
 };
 
 // 自訂色：深色模式至少要這麼亮、淺色模式至少要這麼深（oklch 的亮度），圖示和細線才看得清楚

@@ -3,7 +3,8 @@
 輸出就是 /api/snapshot 的主體（欄位改了要同步 frontend/src/types.ts）：
 - devices：一個硬體一張卡（CPU、GPU、主機板、水冷、記憶體、每顆硬碟、電源、其他），
   每張卡有 temps（全部溫度）、stats（負載、時脈、功耗…）、fans（有接的風扇）。
-- overview：總覽那一排磚塊，每個重要的溫度一塊（「一眼看出所有硬體的溫度」就靠這一排）。
+- overview：總覽的溫度表，每個重要的溫度一列（「一眼看出所有硬體的溫度」就靠這張表）。
+- 每個溫度都帶自己的門檻 warm／hot（°C）：各種硬體不一樣，畫面上的橫條、儀表靠它畫「偏高」「過熱」的位置（SPEC D42）。
 
 感測器名稱照 LHM v0.9.6 原始碼（Amd17Cpu.cs、IntelCpu.cs、GenericCpu.cs、NvidiaGpu.cs、AmdGpu.cs、IntelIntegratedGpu.cs、
 SuperIOHardware.cs、StorageDevice.cs、TotalMemory.cs）。這台是 AMD＋NVIDIA；Intel、AMD 顯示卡、內顯的部分照原始碼寫、
@@ -145,7 +146,7 @@ class _Device:
         band = self.bands.get(role, self.bands["other"])
         t = {"id": s.id, "name": s.name, "label": label(s.type, s.name), "role": role,
              "value": _round(s.value), "min": _round(shown_min(s)), "max": _round(shown_max(s)),
-             "level": level(s.value, band)}
+             "level": level(s.value, band), "warm": band.warm, "hot": band.hot}
         self.data["temps"].append(t)
         return t
 
@@ -155,7 +156,7 @@ class _Device:
         self._tile_labels.add(title)
         self.tiles.append({"id": t["id"], "device": self.data["id"], "kind": self.data["kind"],
                            "label": title, "sub": sub, "value": t["value"], "max": t["max"],
-                           "level": t["level"], "role": t["role"]})
+                           "level": t["level"], "role": t["role"], "warm": t["warm"], "hot": t["hot"]})
 
     def headline(self, t: dict | None) -> None:
         if t is not None and self.data["headline"] is None:

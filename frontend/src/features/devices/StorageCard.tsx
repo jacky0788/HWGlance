@@ -1,6 +1,8 @@
-// 硬碟詳細資訊用列內的按鈕開啟，SSD 的讀寫警示另有連結。
+// 硬碟：一顆一列的表格。點一列看那顆的詳細資訊；SSD 有讀寫警示時，名稱旁多一個標籤連到「硬碟讀寫」頁。
 import { HardDrive } from "lucide-react";
 import { Card } from "../../components/Card";
+import { Meter } from "../../components/Meter";
+import { RowName } from "../../components/RowName";
 import { size, temp, tempExact } from "../../lib/format";
 import { useUnit } from "../../lib/prefs";
 import type { Device } from "../../types";
@@ -12,56 +14,61 @@ function DriveRow({ device, activity, onOpen }: { device: Device; activity?: Dis
   const head = device.temps.find((t) => t.id === device.headline) ?? null;
   const used = device.stats.find((s) => s.key === "used");
   const free = device.stats.find((s) => s.key === "free");
-  const ssd = device.media === "nvme" || device.media === "ssd" || activity != null;
   const today = activity && (activity.writeRate != null || activity.daily.length > 0)
     ? ioAmount(activity.windows.today.write) : "—";
   const badge = activity?.level === "warn" || activity?.level === "hot" ? DISK_IO_LEVEL[activity.level] : null;
   return (
-    <li className="border-t border-line first:border-t-0">
-      <button type="button" onClick={() => onOpen(device.id)} aria-label={`${device.name}：詳細資訊`}
-        className={`level-${head?.level ?? "none"} block w-[calc(100%+1rem)] -mx-2 px-2 py-2 rounded-lg text-left cursor-pointer hover:bg-surface-2 transition-colors`}>
-        <span className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 flex items-baseline gap-2">
-            <span className="text-sm truncate" title={device.name}>{device.name}</span>
-            <span className="shrink-0 text-xs text-fg-subtle">{device.sub}</span>
-          </span>
-          <span className="num text-sm shrink-0" title={head ? `最高 ${tempExact(head.max, unit)}` : undefined}>
-            <span className="font-semibold text-(--level)">{temp(head?.value, unit)}</span>
-          </span>
+    <tr onClick={() => onOpen(device.id)} className={`level-${head?.level ?? "none"} cursor-pointer hover:bg-surface-2`}>
+      <th scope="row" className="max-w-0">
+        <span className="flex items-center gap-2 min-w-0">
+          <button type="button" aria-label={`${device.name}：詳細資訊`} title={device.name}
+            className="flex min-w-0 text-left cursor-pointer">
+            <RowName name={device.name} sub={device.sub} />
+          </button>
+          {badge ? (
+            <a href="#diskio" onClick={(e) => e.stopPropagation()} aria-label={`${device.name}：${badge.label}，查看硬碟讀寫`}
+              className={`${badge.style} ${levelBadgeClass} shrink-0 hover:underline`}>{badge.label}</a>
+          ) : null}
         </span>
+      </th>
+      <td className="n font-semibold text-(--level)" title={head ? `開啟以來最高 ${tempExact(head.max, unit)}` : undefined}>
+        {temp(head?.value, unit)}
+      </td>
+      <td>
         {used ? (
-          <span className="mt-1.5 flex items-center gap-2">
-            <span className="h-1.5 flex-1 rounded-full bg-track overflow-hidden">
-              <span className="block h-full rounded-full bg-fg-subtle" style={{ width: `${Math.min(100, used.value)}%` }} />
-            </span>
-            <span className="text-xs text-fg-subtle num shrink-0">
-              已用 {used.value}%{free ? `・剩 ${size(free.value)}` : ""}
-            </span>
+          <span className="flex items-center gap-2">
+            <span className="flex-1"><Meter percent={used.value} label={`${device.name} 已用容量`} /></span>
+            <span className="w-8 num text-right text-xs">{used.value}%</span>
           </span>
         ) : null}
-      </button>
-      {ssd ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pb-2">
-          <span className="text-xs text-fg-subtle num">
-            今天寫 {today}
-          </span>
-          {badge ? (
-            <a href="#diskio" className={`${badge.style} ${levelBadgeClass} hover:underline`}
-              aria-label={`${device.name}：${badge.label}，查看硬碟讀寫`}>{badge.label}</a>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
+      </td>
+      <td className="n">{free ? size(free.value) : "—"}</td>
+      <td className="n text-fg-muted">{today}</td>
+    </tr>
   );
 }
 
 export function StorageCard({ drives, activity, onOpen }: { drives: Device[]; activity?: Disk[]; onOpen: (id: string) => void }) {
   const byId = new Map(activity?.filter((disk) => disk.ssd).map((disk) => [disk.id, disk]));
   return (
-    <Card kind="storage" icon={HardDrive} title="硬碟" sub={`${drives.length} 顆・點一顆看詳細`}>
-      <ul className="m-0 p-0 list-none">
-        {drives.map((d) => <DriveRow key={d.id} device={d} activity={byId.get(d.id)} onOpen={onOpen} />)}
-      </ul>
+    <Card kind="storage" icon={HardDrive} title="硬碟" sub={`${drives.length} 顆，點一列看詳細`}>
+      <div className="overflow-x-auto">
+        <table className="sheet min-w-[27rem] text-sm">
+          <colgroup><col /><col className="w-12" /><col className="w-[27%]" /><col className="w-20" /><col className="w-20" /></colgroup>
+          <thead>
+            <tr>
+              <th scope="col">名稱</th>
+              <th scope="col" className="n">溫度</th>
+              <th scope="col">已用</th>
+              <th scope="col" className="n">剩餘</th>
+              <th scope="col" className="n" title="只統計 SSD">今天寫入</th>
+            </tr>
+          </thead>
+          <tbody>
+            {drives.map((d) => <DriveRow key={d.id} device={d} activity={byId.get(d.id)} onOpen={onOpen} />)}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

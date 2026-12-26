@@ -18,6 +18,7 @@ GROUPS: tuple[tuple[str, str, str, str | None], ...] = (
     ("ram", "記憶體", "RAM", "memory"),
     ("board", "主機板", "MB", "board"),
     ("disk", "硬碟", "DISK", "storage"),
+    ("net", "網路", "NET", "network"),
     ("fps", "FPS", "FPS", None),
     ("other", "其他", "ALERT", None),
     ("time", "時間", "TIME", None),
@@ -31,6 +32,7 @@ ITEMS: tuple[tuple[str, str, str], ...] = (
     ("ram.used", "ram", "已用"), ("ram.load", "ram", "使用率"),
     ("board.max", "board", "最熱的感測器"),
     ("disk.max", "disk", "最熱的一顆"),
+    ("net.down", "net", "下載速度"), ("net.up", "net", "上傳速度"),
     ("fps.fps", "fps", "FPS"), ("fps.frametime", "fps", "幀時間"), ("fps.low1", "fps", "1% Low"),
     ("other.worst", "other", "最需要注意的硬體"),
     ("time.clock", "time", "時鐘"),
@@ -110,6 +112,21 @@ def _clock(stat: dict | None, cpu: bool) -> tuple[Seg, ...]:
     return Seg(f"{round(v)}", "clock"), Seg("MHz", "unit", True)
 
 
+def _speed(arrow: str, value: float | None) -> tuple[Seg, ...]:
+    """位元組/秒 → Kbps／Mbps／Gbps（跟前端 format.ts 的 speed 一樣的分法）。"""
+    head = Seg(arrow, "muted", True)
+    if value is None:
+        return head, Seg("—", "muted")
+    bits = value * 8
+    if bits < 1e6:
+        text, unit = f"{round(bits / 1e3)}", "Kbps"
+    elif bits < 1e9:
+        text, unit = f"{bits / 1e6:.{1 if bits < 1e7 else 0}f}", "Mbps"
+    else:
+        text, unit = f"{bits / 1e9:.2f}", "Gbps"
+    return head, Seg(text, "load"), Seg(unit, "unit", True)
+
+
 def _worst(snap: dict, unit: str) -> tuple[Seg, ...]:
     """以前迷你視窗最下面那一行：CPU、GPU 以外最需要注意的那個。"""
     rest = [t for t in snap.get("overview", []) if t["kind"] not in ("cpu", "gpu")]
@@ -164,6 +181,9 @@ def item_segs(item: str, snap: dict, fps, unit: str, now: float) -> tuple[Seg, .
     if item == "disk.max":
         disks = [d for d in snap.get("devices", []) if d["kind"] == "storage"]
         return _degrees(_hottest([_temp(d) for d in disks]), unit)
+    if item in ("net.down", "net.up"):
+        net = snap.get("network") or {}
+        return _speed("↓", net.get("down")) if item == "net.down" else _speed("↑", net.get("up"))
     if item.startswith("fps."):
         return _fps(item, fps)
     if item == "other.worst":

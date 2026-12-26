@@ -27,8 +27,11 @@ UNITS = ("C", "F")
 INTERVALS = (1, 2, 5)
 BAND_RANGE = (20.0, 130.0)
 COLOR_PRESETS = ("blue", "indigo", "purple", "pink", "teal", "sky", "lime", "silver")   # tokens.css 的 --swatch-*
-COLOR_DEFAULTS = {"cpu": "blue", "gpu": "purple", "board": "teal", "memory": "pink", "storage": "sky"}
-COLOR_LABELS = {"cpu": "CPU", "gpu": "顯示卡", "board": "主機板", "memory": "記憶體", "storage": "硬碟"}
+# 主機板、網路用中性的灰：再多一兩個顏色，就會跟別的種類或綠黃紅的警示色分不開（SPEC D42）
+COLOR_DEFAULTS = {"cpu": "blue", "gpu": "purple", "board": "silver", "memory": "pink", "storage": "sky",
+                  "network": "silver"}
+COLOR_LABELS = {"cpu": "CPU", "gpu": "顯示卡", "board": "主機板", "memory": "記憶體", "storage": "硬碟",
+                "network": "網路"}
 HEX_COLOR = re.compile(r"#[0-9a-f]{6}\Z")
 MINI_OPACITY = (0, 100)
 MINI_SCALE = (70, 200)

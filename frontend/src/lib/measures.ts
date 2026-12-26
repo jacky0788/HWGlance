@@ -1,5 +1,5 @@
-// 數值量的是什麼 → 圖示與顏色（index.css 的 .m-*）。卡片的數值、詳細資訊的段落共用，
-// 負載、時脈、功耗、風扇、容量一眼分得開；溫度不在這裡上色，照等級的綠黃紅。
+// 數值量的是什麼 → 圖示（監控頁的卡片、詳細資訊共用）與顏色（index.css 的 .m-*，只有詳細資訊的段落用，SPEC D42）。
+// 溫度不在這裡上色，照等級的綠黃紅。
 import { Activity, ArrowLeftRight, Fan, Gauge, Info, Layers, Thermometer, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Measure } from "../types";

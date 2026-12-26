@@ -14,8 +14,8 @@ from hwglance.api.app import create_app
 from hwglance.fps import DemoFps
 from hwglance.mini import MiniMode
 from hwglance.mini.items import DEFAULT_ITEMS, DEFAULT_ORDER, ITEM_IDS, catalog, rows
-from hwglance.mini.render import (BG, FG, LEVELS, MEASURES, MUTED, SWATCHES, _hex, _oklab, kind_color, lighten,
-                                  render)
+from hwglance.mini.render import (BG, FG, KIND_DEFAULTS, LEVELS, MEASURES, MUTED, SWATCHES, _hex, _oklab, kind_color,
+                                  lighten, render)
 from hwglance.mini.window import fit
 from hwglance.sensors.demo import DemoSource
 from hwglance.sensors.normalize import normalize
@@ -112,6 +112,12 @@ def test_palette_matches_tokens_css():
     assert (_hex(var["bg"]), var["fg"], var["fg-muted"]) == (BG, FG, MUTED)
     assert kind_color("gpu", {}) == _hex(SWATCHES[COLOR_DEFAULTS["gpu"]])
     assert kind_color("gpu", {"gpu": "lime"}) == _hex(SWATCHES["lime"])
+
+
+def test_default_kind_colors_match_everywhere():
+    """每種硬體的預設色寫在三個地方：設定、網頁的 tokens.css、疊加層。"""
+    web = dict(re.findall(r"--kind-([\w-]+):\s*var\(--swatch-([\w-]+)\)", TOKENS.read_text(encoding="utf-8")))
+    assert web == COLOR_DEFAULTS == KIND_DEFAULTS
 
 
 def test_custom_colors_are_lightened_like_the_web_page():

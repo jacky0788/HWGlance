@@ -18,9 +18,10 @@ FG = "#e9ecf2"                      # --fg
 MUTED = "#aab1be"                   # --fg-muted
 LEVELS = {"ok": "#3ddc97", "warm": "#f5b544", "hot": "#ff6b6b", "none": MUTED}
 MEASURES = {"load": "#5ccfe6", "clock": "#a5b4fc", "power": "#ffa266", "fan": "#5eead4", "data": "#f9a8d4"}
-SWATCHES = {"blue": "#6b96ff", "indigo": "#9d8fff", "purple": "#c38bff", "pink": "#f57cba", "teal": "#34d1bd",
-            "sky": "#3fc8eb", "lime": "#a6d96a", "silver": "#c4cad4"}
-KIND_DEFAULTS = {"cpu": "blue", "gpu": "purple", "board": "teal", "memory": "pink", "storage": "sky"}
+SWATCHES = {"blue": "#4a83f7", "indigo": "#9d8fff", "purple": "#c9a2f5", "pink": "#e062b1", "teal": "#34d1bd",
+            "sky": "#7ae0fb", "lime": "#a6d96a", "silver": "#9aa1ad"}
+KIND_DEFAULTS = {"cpu": "blue", "gpu": "purple", "board": "silver", "memory": "pink", "storage": "sky",
+                 "network": "silver"}
 OUTLINE = (0, 0, 0, 190)
 FONT_DIR = Path(r"C:\Windows\Fonts")
 LATIN = ("seguisb.ttf", "segoeuib.ttf", "arialbd.ttf")

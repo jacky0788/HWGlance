@@ -51,6 +51,7 @@ def test_intel_cpu_keeps_the_card_short_and_uses_its_tjmax():
     assert package["level"] == expected                  # TjMax 100 → 85／95，不是 AMD 的 80／90
     tile = snap["overview"][0]
     assert (tile["label"], tile["sub"]) == ("CPU", "Core i7-12700H")
+    assert (tile["warm"], tile["hot"]) == (85, 95)       # 畫面上的刻度也照 TjMax
 
 
 def test_cpu_threshold_the_user_changed_wins_over_tjmax():

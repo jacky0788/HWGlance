@@ -232,7 +232,7 @@ export function SettingsDialog({ open, section, disks, onDiskSaved, onClose }: {
                   className="text-xs text-accent hover:underline cursor-pointer">全部恢復預設</button>
               </div>
               <p className="mt-0 mb-2.5 text-xs text-fg-subtle">
-                {"每種硬體的圖示、色條、儀表、走勢用這個顏色，點了馬上看得到。"}
+                {"每種硬體的圖示、標題列、橫條、走勢用這個顏色，點了馬上看得到。"}
                 {"溫度數字照舊是綠、黃、紅，自訂時避開黃、紅，才不會跟「偏高」「過熱」搞混。"}
               </p>
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 text-sm">

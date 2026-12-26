@@ -6,11 +6,13 @@
  *   根字級隨視窗寬度在約 14～17 像素之間流動，整個畫面跟著視窗大小一起縮放。
  *
  * 跟著 Windows 的深淺色。深色是主要設計（參考 CAM 的深色儀表板）；ui.py 的 BACKGROUND 要跟 --bg 一樣。
- * 溫度等級三色：--ok（正常）、--warm（偏高）、--hot（過熱），--none 是讀不到。
- * 硬體種類色 --kind-*（CPU 藍、GPU 紫、主機板青綠、記憶體粉、硬碟天藍）用在圖示、磚塊色條、儀表、走勢、長條，
- * 一眼分得出是哪種硬體；溫度數字的綠、黃、紅照舊不變。種類色刻意避開黃、紅。
+ * 監控頁的顏色只做兩件事（SPEC D42）：
+ * 1. 溫度狀態：--ok（正常）、--warm（偏高）、--hot（過熱），--none 是讀不到。溫度數字一律用這三色，別的地方不用。
+ * 2. 是哪一種硬體：--kind-*（CPU 藍、GPU 紫、記憶體粉、硬碟天藍，主機板與網路是中性的灰），用在標題列、圖示、橫條、儀表、走勢。
+ *    只有四個顏色：再多就會彼此分不開，或跟綠、黃、紅混在一起。明暗也刻意錯開，色覺障礙的人才分得出來。
+ * 其他數字（負載、時脈、功耗、轉速、容量、網速）都用一般字色，靠圖示和名稱分辨。
  * 種類色可以在設定頁換：調色盤是 --swatch-*，選了的由 lib/colors.ts 寫到 <html> 的 --kind-* 上。
- * 數值的種類色 --m-*：負載、時脈、功耗、風扇、容量各一色（卡片與詳細資訊），溫度數字不用，照等級。
+ * 數值的種類色 --m-*：負載、時脈、功耗、風扇、容量各一色，只有點開的詳細資訊視窗用（每段一種）。
  */
 :root {
   font-size: clamp(0.875rem, 0.3125vw + 0.6875rem, 1.0625rem);
@@ -36,22 +38,30 @@
   --hot-soft: #fbe6e6;
   --none: #9aa1ad;
 
-  --swatch-blue: #2f63d6;
+  --swatch-blue: #1f45b4;
   --swatch-indigo: #5a4bd1;
-  --swatch-purple: #8a3fd1;
-  --swatch-pink: #c2357f;
+  --swatch-purple: #9150e0;
+  --swatch-pink: #cf4a8c;
   --swatch-teal: #0f8f84;
-  --swatch-sky: #0784a8;
+  --swatch-sky: #2091c0;
   --swatch-lime: #4f7f12;
   --swatch-silver: #5b6472;
 
-  /* 預設的種類色就是調色盤裡的五個；深色模式換掉 --swatch-* 就跟著換 */
+  /* 預設的種類色都從調色盤來；深色模式換掉 --swatch-* 就跟著換 */
   --kind-cpu: var(--swatch-blue);
   --kind-gpu: var(--swatch-purple);
-  --kind-board: var(--swatch-teal);
+  --kind-board: var(--swatch-silver);
   --kind-memory: var(--swatch-pink);
   --kind-storage: var(--swatch-sky);
+  --kind-network: var(--swatch-silver);
   --kind-other: #6b7280;
+
+  /* 標題列圖示：種類色的實心方塊上面的線條（深色模式是深色、淺色模式是白色） */
+  --on-kind: var(--surface);
+
+  /* 溫度表與儀表上「偏高」「過熱」的範圍：淡淡的底，正常時不搶眼 */
+  --zone-warm: color-mix(in oklab, var(--warm) 13%, transparent);
+  --zone-hot: color-mix(in oklab, var(--hot) 15%, transparent);
 
   --m-load: #08799a;
   --m-clock: #4c56cf;
@@ -59,11 +69,9 @@
   --m-fan: #0b7a70;
   --m-data: #b8236a;
 
-  /* 記憶體組成的長條（SPEC D32）：使用中用卡片的種類色 --kind，其他照這幾個；深色模式跟著調色盤換 */
-  --mem-compressed: var(--swatch-indigo);
-  --mem-modified: var(--m-power);
-  --mem-standby: var(--swatch-sky);
-  --mem-free: var(--swatch-silver);
+  /* 記憶體組成的長條（SPEC D32）：用掉的三段是卡片種類色的深淺（index.css 的 .kind-memory），還能用的兩段是灰 */
+  --mem-standby: color-mix(in oklab, var(--fg-subtle) 55%, var(--surface));
+  --mem-free: var(--track);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -88,14 +96,14 @@
     --hot-soft: #3a1515;
     --none: #5f6673;
 
-    --swatch-blue: #6b96ff;
+    --swatch-blue: #4a83f7;
     --swatch-indigo: #9d8fff;
-    --swatch-purple: #c38bff;
-    --swatch-pink: #f57cba;
+    --swatch-purple: #c9a2f5;
+    --swatch-pink: #e062b1;
     --swatch-teal: #34d1bd;
-    --swatch-sky: #3fc8eb;
+    --swatch-sky: #7ae0fb;
     --swatch-lime: #a6d96a;
-    --swatch-silver: #c4cad4;
+    --swatch-silver: #9aa1ad;
     --kind-other: #9aa1ad;
 
     --m-load: #5ccfe6;

@@ -49,7 +49,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 硬體種類：卡片、磚塊、詳細視窗的外層加 kind-cpu…，裡面用 var(--kind) */
+/* 硬體種類：卡片、總覽的一列、詳細視窗的外層加 kind-cpu…，裡面用 var(--kind) */
 .kind-cpu {
   --kind: var(--kind-cpu);
 }
@@ -62,16 +62,21 @@ body {
 }
 .kind-memory {
   --kind: var(--kind-memory);
+  --mem-compressed: color-mix(in oklab, var(--kind) 62%, var(--surface));
+  --mem-modified: color-mix(in oklab, var(--kind) 36%, var(--surface));
 }
 .kind-storage {
   --kind: var(--kind-storage);
+}
+.kind-network {
+  --kind: var(--kind-network);
 }
 .kind-psu,
 .kind-other {
   --kind: var(--kind-other);
 }
 
-/* 數值量的是什麼（lib/measures.ts）：外層加 m-load…，裡面用 var(--m)。
+/* 數值量的是什麼（lib/measures.ts）：外層加 m-load…，裡面用 var(--m)。只有詳細資訊視窗用，監控頁的數字不上色（SPEC D42）。
    溫度不靠這個上色（照等級）；m-temp、m-none 只給段落標題的圖示一個不搶眼的灰。 */
 .m-load,
 .m-flow {
@@ -115,7 +120,7 @@ body {
 
 /* 溫度等級：外層加 level-ok／-warm／-hot／-none。
    --level：溫度數字的顏色，一律照等級（綠／黃／紅），不受種類影響。
-   --deco：磚塊色條、儀表弧、走勢線這些裝飾，正常時用硬體種類色（外層有 kind-*），偏高、過熱才變黃、紅。 */
+   --deco：溫度橫條、儀表弧、走勢線，正常時用硬體種類色（外層有 kind-*），偏高、過熱才變黃、紅。 */
 .level-ok {
   --level: var(--ok);
   --level-soft: var(--ok-soft);
@@ -137,27 +142,113 @@ body {
   --deco: var(--none);
 }
 
-/* 總覽磚塊：每塊最窄 8.5rem，放不下就換行 */
+/* 卡片的標題列：種類色淡淡地染一層，跟內容分開；外框維持灰色 */
+.card-head {
+  background: color-mix(in oklab, var(--kind) 11%, var(--surface));
+}
+
+/* 表格（溫度總覽、主機板、硬碟）：表頭一行小字，數字欄加 .n 靠右。放在 components 層，Tailwind 的 class 才蓋得過 */
+@layer components {
+  .sheet {
+    inline-size: 100%;
+    border-collapse: collapse;
+  }
+  .sheet th {
+    font-weight: 400;
+    text-align: left;
+  }
+  .sheet thead th {
+    padding-block-end: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    color: var(--fg-subtle);
+  }
+  .sheet tbody :is(th, td) {
+    padding-block: 0.25rem;
+    border-block-start: 1px solid var(--border);
+  }
+  .sheet :is(th, td):not(:last-child) {
+    padding-inline-end: 0.75rem;
+  }
+  .sheet .n {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+
+/* 溫度橫條（components/HeatBar.tsx）：底下的黃區、紅區是「偏高」「過熱」，每一列都在同樣的位置，上下連成兩條直帶。
+   --warm-at、--hot-at 由 lib/heat.ts 的 heatVars 給 */
+.heat-zone {
+  padding-inline: 0 !important; /* 橫條的 0～100% 要跟底色的 0～100% 是同一段寬度 */
+  background: linear-gradient(
+    to right,
+    transparent var(--warm-at),
+    var(--zone-warm) var(--warm-at) var(--hot-at),
+    var(--zone-hot) var(--hot-at)
+  );
+  border-inline-start: 1px solid var(--border-strong);
+}
+.heat-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: var(--deco);
+  transition: inline-size 0.6s ease, background-color 0.3s ease;
+}
+.heat-peak {
+  position: absolute;
+  inset-block: -0.125rem;
+  inline-size: 0.125rem;
+  margin-inline-start: -0.0625rem;
+  background: var(--fg-subtle);
+}
+
+/* 事件記錄頁上方的摘要：每格最窄 8.5rem，放不下就換行 */
 .tiles {
   display: grid;
   gap: 0.5rem;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
 }
 
-/* 卡片：CPU／GPU 兩欄、下面一排三欄；視窗窄就自動變一欄 */
+/* 卡片的排法：CPU／GPU 兩欄；其他的兩張一排、左寬右窄（主機板｜記憶體、硬碟｜網路），落單的一張佔滿整排；
+   視窗很寬（放到最大）就全部排成一排，窄的時候變一欄 */
 .cards-2 {
   display: grid;
   gap: 0.75rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
 }
-.cards-3 {
+.cards-rest,
+.overview-cols {
   display: grid;
   gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.overview-cols {
+  column-gap: 2rem;
+}
+@media (min-width: 44rem) {
+  .cards-rest {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+  .overview-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.cards-rest, .overview-cols) > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 112rem) {
+  .cards-rest {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  }
+  .cards-rest > :last-child:nth-child(3) {
+    grid-column: auto / span 2;
+  }
 }
 
-/* 弧形儀表（components/Gauge.tsx）：數字在 SVG 裡用 viewBox 單位，這裡只管顏色與動畫 */
+/* 弧形儀表（components/TempGauge.tsx）：數字在 SVG 裡用 viewBox 單位，這裡只管顏色與動畫 */
 .gauge-track {
   fill: none;
   stroke: var(--track);
@@ -169,13 +260,23 @@ body {
   stroke-linecap: round;
   transition: stroke-dasharray 0.6s ease, stroke 0.3s ease;
 }
+/* 弧外面的細線：從這裡開始算偏高、過熱（轉速表的紅線） */
+.gauge-warm {
+  fill: none;
+  stroke: color-mix(in oklab, var(--warm) 60%, var(--surface));
+}
+.gauge-hot {
+  fill: none;
+  stroke: color-mix(in oklab, var(--hot) 70%, var(--surface));
+}
 .gauge-number {
   fill: var(--fg);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .gauge-label {
-  fill: var(--fg-subtle);
+  fill: var(--level);
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {

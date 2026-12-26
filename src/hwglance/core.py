@@ -28,6 +28,7 @@ from .diskio.monitor import DiskIoMonitor
 from .diskio.windows import WindowsProcessIo
 from .events.service import EventService
 from .logs import streams_to_log
+from .network import DemoNetwork, NetworkMeter
 from .sensors.blackbox import BlackBox, DemoBlackBox
 from .sensors.service import SensorService
 from .settings import Settings, SettingsStore
@@ -282,7 +283,7 @@ def run(port: int = DEFAULT_PORT, demo: bool = False, serve_only: bool = False,
         # 顯示卡驅動一報錯就先停讀顯示卡，不等到整張卡重設才碰上（sensors/guard.py）
         watch = DriverWatch(lambda what: lhm.guard.trip("gpu", f"驅動回報 {what}"))
         box = recorder = BlackBox(paths.data_dir() / "blackbox")
-    service = SensorService(source)
+    service = SensorService(source, network=DemoNetwork() if demo else NetworkMeter())
     events = EventService(event_log, service.disk_models)
     # 會動到別的程式的功能（SPEC D31 關閉程式、D32 釋放記憶體）：示範資料一定要用假的——示範的 pid 是編的，
     # 拿去關會關到這台不相干的程式；示範模式按「釋放」也不能真的動這台的記憶體
