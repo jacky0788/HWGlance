@@ -71,12 +71,16 @@ export function useCloseProcess(proc: ProcessRef | undefined | null, onDone?: ()
   };
 }
 
-export function CloseButton({ flow, label, text = "關閉" }: { flow: CloseFlow; label: string; text?: string }) {
+/** quiet：一列一顆的清單用，只有文字、沒有外框 */
+export function CloseButton({ flow, label, text = "關閉", quiet = false }: {
+  flow: CloseFlow; label: string; text?: string; quiet?: boolean;
+}) {
   const busy = flow.state.step !== "idle" && flow.state.step !== "message";
   return (
     <button type="button" onClick={flow.ask} disabled={busy} title="關閉這個程式（會先確認）" aria-label={`${text} ${label}`}
-      className={`${plainButton} inline-flex items-center gap-1 self-center`}>
-      <Power className="size-3" aria-hidden /> {text}
+      className={quiet ? "rounded-md px-1 py-0.5 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg cursor-pointer disabled:opacity-50"
+        : `${plainButton} inline-flex items-center gap-1 self-center`}>
+      {quiet ? null : <Power className="size-3" aria-hidden />} {text}
     </button>
   );
 }

@@ -22,7 +22,7 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `src/hwglance/sensors/demo.py` | 示範資料：照這台電腦 2026-10-31 的 probe 模擬，名稱、Identifier、順序跟 LHM 一樣；`IntelLaptopDemo`（`--demo-profile intel-laptop`）是另一種電腦：Intel 12 代筆電（效能核／節能核、內顯＋筆電獨顯、電池、主機板沒有感測器），名稱照 LHM 原始碼 |
 | `src/hwglance/sensors/model.py` | `RawHardware`／`RawSensor`（LHM 與示範資料共用的形狀） |
 | `src/hwglance/sensors/normalize.py` | 整理：分類、溫度總覽、主溫度、負載／時脈／功耗、風扇；每個溫度帶著自己的門檻（`warm`、`hot`，前端畫橫條用）。純函式，`tests/test_normalize.py` 用假樹測 |
-| `src/hwglance/sensors/details.py` | 點硬體跳出的詳細資訊：規格＋所有讀數分段（規格、溫度、負載…），中文名稱、單位、一句說明；每段帶 `measure`（量的是什麼，前端配圖示與顏色），「顯存被誰佔用」是 `ranking`；挑剩的放「其他讀數」（每行自己帶 `measure`）。純函式，`tests/test_details.py` 用示範資料測 |
+| `src/hwglance/sensors/details.py` | 點硬體跳出的詳細資訊：規格＋所有讀數分段（規格、溫度、負載…），中文名稱、單位、一句說明；`note` 是解釋（前端收起來）、`info` 是事實（一直顯示），SPEC D43；每段帶 `measure`（量的是什麼，前端配圖示），「顯存被誰佔用」是 `ranking`；挑剩的放「其他讀數」（每行自己帶 `measure`）。純函式，`tests/test_details.py` 用示範資料測 |
 | `src/hwglance/sensors/labels.py`、`thresholds.py` | 英文感測器名稱 → 中文；溫度門檻（正常／偏高／過熱） |
 | `src/hwglance/sensors/history.py`、`service.py` | 最近 10 分鐘的歷史；背景執行緒＋快照快取（硬碟每 10 輪才讀一次） |
 | `src/hwglance/sensors/blackbox.py` | 黑盒子（SPEC D26）：每 2 秒把主要讀數寫進 `data/blackbox/日期.jsonl`（寫檔在自己的執行緒、每 5 秒 fsync、留 7 天）、讀一段時間給事件頁（`GET /api/blackbox`）；`DemoBlackBox` 是示範用、算出來的；`tests/test_blackbox.py` |
@@ -58,10 +58,10 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
 | `docs/images/dashboard.webp` | ProjectHub 卡片的封面（示範資料的主畫面截圖，16:10） |
 | ProjectHub 的 `registry/hwglance/project.toml` | 登錄到 ProjectHub（只有「啟動」一個按鈕）；要改照 ProjectHub 的 `docs/SOP-edit-project.md` |
 | `frontend/src/pages/` | `Dashboard.tsx` 主畫面（即時監控，`#live`）、`Events.tsx` 事件記錄頁（`#events`）、`Temp.tsx` 暫存檔頁（`#temp`，掃描、刪除、被鎖住的程式；`App.tsx` 的 `usePage` 看網址切換），只負責排版；迷你模式不是網頁（後端 `mini/`），「迷你模式」按鈕是叫 `POST /api/ui/open` |
-| `frontend/src/features/` | `overview/`（溫度總覽：一句話＋溫度表，SPEC D42）、`devices/`（CPU／GPU 大卡、主機板、記憶體（`MemoryBreakdown.tsx` 組成長條＋釋放）、硬碟、網路 `NetworkCard.tsx`（沒有詳細視窗））、`details/`（點硬體跳出的詳細資訊視窗，原生 `<dialog>`，開著時跟著快照每秒抓 `/api/device`；`RankingItem.tsx` 是顯存排行的一行＋「關閉」）、`processes/`（`CloseProcess.tsx`：「關閉程式」的整套流程——先問、原地確認、關不掉才問強制結束；顯存排行與暫存檔頁共用，**要關程式就用這個**）、`events/`（事件頁的摘要與篩選、清單（零星的收成一行）、`BlackBox.tsx` 點開一件事時的黑盒子讀數、`useEvents.ts` 抓 `/api/events` 與頂端列的 7 天徽章）、`status/`（頂端列與分頁、提醒、底部）、`settings/`（設定面板；`MiniSection.tsx` 是迷你模式那一段） |
+| `frontend/src/features/` | `overview/`（溫度總覽：一句話＋溫度表，SPEC D42）、`devices/`（CPU／GPU 大卡、主機板、記憶體（`MemoryBreakdown.tsx` 組成長條＋釋放）、硬碟、網路 `NetworkCard.tsx`（沒有詳細視窗））、`details/`（點硬體跳出的詳細資訊視窗，原生 `<dialog>`，開著時跟著快照每秒抓 `/api/device`；`DetailDialog.tsx` 是外框與左右欄、`DetailSection.tsx` 畫每一段；`RankingItem.tsx` 是顯存排行的一行＋「關閉」）、`processes/`（`CloseProcess.tsx`：「關閉程式」的整套流程——先問、原地確認、關不掉才問強制結束；顯存排行與暫存檔頁共用，**要關程式就用這個**）、`events/`（事件頁的摘要與篩選、清單（零星的收成一行）、`BlackBox.tsx` 點開一件事時的黑盒子讀數、`useEvents.ts` 抓 `/api/events` 與頂端列的 7 天徽章）、`status/`（頂端列與分頁、提醒、底部）、`settings/`（設定面板；`MiniSection.tsx` 是迷你模式那一段） |
 | `frontend/src/components/` | `HeatBar`（溫度橫條）、`TempGauge`（弧形儀表）、`Meter`（用了幾成的長條）、`Sparkline`（折線）、`Card`（種類色標題列；給 `onOpen` 就整張可點、標題列有「詳細」按鈕）、`Readout`（卡片裡的一列數值）、`RowName`（表格的名稱＋小字，放不下就不顯示小字）、`Segmented`（分段按鈕） |
-| `frontend/src/lib/` | `api.ts`（唯一發請求的地方）、`useSnapshot.ts`（每秒抓、看不到就停）、`useHistory.ts`、`format.ts`（溫度一律傳 °C 進來，顯示時才換 °F）、`prefs.ts`（溫度單位的 context）、`colors.ts`（設定的卡片顏色寫到 `<html>` 的 `--kind-*`，只寫改過的）、`heat.ts`（溫度離上限多近，橫條與儀表共用同一把尺）、`measures.ts`（數值量的是什麼 → 圖示，卡片與詳細資訊共用；顏色只有詳細資訊用）、`bridge.ts`（桌面視窗的切換／關閉） |
-| `frontend/src/styles/tokens.css` | 顏色與字級，全站視覺只在這裡調；溫度三色 `--ok`／`--warm`／`--hot`；硬體種類色 `--kind-*`（預設指向調色盤 `--swatch-*`，設定頁可換；外層加 `kind-cpu` 這類 class）用在標題列、圖示與裝飾（`--deco`：溫度橫條、儀表、走勢）；數值的種類色 `--m-*`（外層加 `m-load` 這類 class，SPEC D28）只給詳細資訊用，**監控頁的數字不上色、不要再加新的顏色**（SPEC D42）；**溫度數字只用 `--level`（綠黃紅），不要套種類色**，外框也不要上色（使用者兩次糾正，SPEC D22） |
+| `frontend/src/lib/` | `api.ts`（唯一發請求的地方）、`useSnapshot.ts`（每秒抓、看不到就停）、`useHistory.ts`、`format.ts`（溫度一律傳 °C 進來，顯示時才換 °F）、`prefs.ts`（溫度單位的 context）、`colors.ts`（設定的卡片顏色寫到 `<html>` 的 `--kind-*`，只寫改過的）、`heat.ts`（溫度離上限多近，橫條與儀表共用同一把尺）、`measures.ts`（數值量的是什麼 → 圖示，卡片與詳細資訊共用，不分顏色）、`bridge.ts`（桌面視窗的切換／關閉） |
+| `frontend/src/styles/tokens.css` | 顏色與字級，全站視覺只在這裡調；溫度三色 `--ok`／`--warm`／`--hot`；硬體種類色 `--kind-*`（預設指向調色盤 `--swatch-*`，設定頁可換；外層加 `kind-cpu` 這類 class）用在標題列、圖示與裝飾（`--deco`：溫度橫條、儀表、走勢）；數值的種類色 `--m-*`（SPEC D28）只給迷你模式用（`mini/render.py` 照著抄），**監控頁與詳細資訊的數字不上色、不要再加新的顏色**（SPEC D42、D43）；**溫度數字只用 `--level`（綠黃紅），不要套種類色**，外框也不要上色（使用者兩次糾正，SPEC D22） |
 
 ## 硬性規則
 
@@ -87,7 +87,7 @@ LibreHardwareMonitorLib（LHM，.NET，MPL-2.0）讀硬體：透過 PawnIO 驅�
    `tokens.css` 深色的 `--swatch-*`、`--m-*`、等級色 → `mini/render.py` 的同名表（`test_palette_matches_tokens_css` 會擋）；
    詳細資訊的欄位（`details.py`）→ `types.ts` 的 `DeviceDetail`；規格的欄位（`lhm.specs`）→ `demo.specs` 要一樣；
    調色盤（`settings.COLOR_PRESETS`、`COLOR_DEFAULTS`）→ `tokens.css` 的 `--swatch-*`、`--kind-*`、`mini/render.py` 的 `KIND_DEFAULTS` 與 `lib/colors.ts` 的 `PRESET_NAMES`；
-   新的 `measure`（`details.MEASURES`）→ `types.ts` 的 `Measure`、`lib/measures.ts`、`index.css` 的 `.m-*`；
+   新的 `measure`（`details.MEASURES`）→ `types.ts` 的 `Measure`、`lib/measures.ts`；詳細資訊的段落名稱 → `DetailDialog.tsx` 的 `RIGHT`、`WIDE`、`OTHERS`；
    事件記錄的欄位（`events/incidents.py` 的 `incident`／`report`）→ `types.ts`；`catalog.WATCHED` 加來源 → 要有對應的規則
    （`test_watched_covers_every_rule` 會擋）；黑盒子記的鍵就是 `normalize.history_values`（改了舊檔照樣讀得到，
    說明寫在每個檔裡），回傳的欄位（`blackbox.summarize`）→ `types.ts` 的 `BlackBoxWindow`；

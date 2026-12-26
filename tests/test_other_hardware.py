@@ -81,11 +81,11 @@ def test_intel_details_split_performance_and_efficient_cores():
     tree = demo.read()
     d = device_details(tree, normalize(tree), "/intelcpu/0", demo.specs(), None)
     sections = {s["title"]: s for s in d["sections"]}
-    rows = [r["label"] for r in sections["時脈"]["table"]["rows"]]
+    rows = [r["label"] for r in sections["每個核心"]["table"]["rows"]]
     assert rows == [f"效能核 {i}" for i in range(1, 7)] + [f"節能核 {i}" for i in range(1, 9)]
     temps = {r["label"]: r for r in sections["溫度"]["rows"]}
     assert temps["降頻溫度（TjMax）"]["value"] == 100.0 and temps["降頻溫度（TjMax）"]["temp"] is True
-    assert "效能核 1" in temps and not any("Distance" in r["label"] for r in sections["溫度"]["rows"])
+    assert "CPU 溫度（封裝）" in temps and not any("Distance" in r["label"] for r in sections["溫度"]["rows"])
     spec = {r["label"]: r["value"] for r in sections["規格"]["rows"]}
     assert spec["快取"] == "L1 1.2 MB・L2 11.5 MB・L3 24 MB" and spec["核心／執行緒"] == "14 核心、20 執行緒"
 

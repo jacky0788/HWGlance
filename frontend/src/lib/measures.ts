@@ -1,5 +1,4 @@
-// 數值量的是什麼 → 圖示（監控頁的卡片、詳細資訊共用）與顏色（index.css 的 .m-*，只有詳細資訊的段落用，SPEC D42）。
-// 溫度不在這裡上色，照等級的綠黃紅。
+// 數值量的是什麼 → 圖示，監控頁的卡片與詳細資訊共用。只有圖示、不分顏色（SPEC D42、D43）。
 import { Activity, ArrowLeftRight, Fan, Gauge, Info, Layers, Thermometer, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Measure } from "../types";
@@ -9,11 +8,6 @@ export type MeasureOrNone = Measure | "none";
 export const MEASURE_ICONS: Record<MeasureOrNone, LucideIcon> = {
   temp: Thermometer, load: Activity, clock: Gauge, power: Zap, fan: Fan, data: Layers, flow: ArrowLeftRight, none: Info,
 };
-
-/** 數值要不要用種類色：溫度照等級、規格類照原本的字色 */
-export function colored(m: MeasureOrNone | undefined): boolean {
-  return m != null && m !== "temp" && m !== "none";
-}
 
 // 快照 stats 的 key（後端 normalize.py）→ 量的是什麼
 const STAT_MEASURES: Record<string, Measure> = {

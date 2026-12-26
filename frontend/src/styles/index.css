@@ -76,29 +76,6 @@ body {
   --kind: var(--kind-other);
 }
 
-/* 數值量的是什麼（lib/measures.ts）：外層加 m-load…，裡面用 var(--m)。只有詳細資訊視窗用，監控頁的數字不上色（SPEC D42）。
-   溫度不靠這個上色（照等級）；m-temp、m-none 只給段落標題的圖示一個不搶眼的灰。 */
-.m-load,
-.m-flow {
-  --m: var(--m-load);
-}
-.m-clock {
-  --m: var(--m-clock);
-}
-.m-power {
-  --m: var(--m-power);
-}
-.m-fan {
-  --m: var(--m-fan);
-}
-.m-data {
-  --m: var(--m-data);
-}
-.m-temp,
-.m-none {
-  --m: var(--fg-subtle);
-}
-
 /* 設定頁「自訂」顏色：瀏覽器內建的取色方塊改成跟其他色票一樣的圓點 */
 .swatch-input {
   appearance: none;
@@ -220,7 +197,8 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
 }
 .cards-rest,
-.overview-cols {
+.overview-cols,
+.detail-cols {
   display: grid;
   gap: 0.75rem;
   grid-template-columns: minmax(0, 1fr);
@@ -228,14 +206,19 @@ body {
 .overview-cols {
   column-gap: 2rem;
 }
+/* 詳細資訊視窗：兩欄，窄的時候一欄；只有一欄內容時佔滿 */
+.detail-cols {
+  gap: 1rem 2rem;
+}
 @media (min-width: 44rem) {
   .cards-rest {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   }
-  .overview-cols {
+  .overview-cols,
+  .detail-cols {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  :is(.cards-rest, .overview-cols) > :last-child:nth-child(odd) {
+  :is(.cards-rest, .overview-cols, .detail-cols) > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 }

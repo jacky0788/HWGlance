@@ -1,9 +1,14 @@
 """詳細資訊（點硬體跳出的視窗）：用示範資料＋示範規格整理，不碰硬體。"""
 from __future__ import annotations
 
+import inspect
+import re
+
 from conftest import sensor
 
-from hwglance.sensors.demo import DemoSource
+from hwglance import paths
+from hwglance.sensors import details
+from hwglance.sensors.demo import DemoSource, IntelLaptopDemo
 from hwglance.sensors.details import device_details
 from hwglance.sensors.model import RawHardware
 from hwglance.sensors.normalize import normalize
@@ -25,17 +30,20 @@ def rows(sec: dict) -> dict[str, dict]:
 
 def test_cpu_has_specs_temperatures_and_per_core_table():
     d = build("/amdcpu/0")
-    assert [s["title"] for s in d["sections"]] == ["規格", "溫度", "負載", "時脈", "功耗與電壓"]   # 全部都有歸類
+    assert [s["title"] for s in d["sections"]] == ["規格", "溫度", "負載", "時脈", "每個核心", "功耗與電壓"]   # 全部都有歸類
     spec = rows(section(d, "規格"))
+    assert section(d, "規格")["facts"] and "型號" not in spec                    # 視窗標題就是型號
     assert spec["腳位"]["value"] == "AM4" and spec["核心／執行緒"]["value"] == "8 核心、16 執行緒"
     assert spec["最高時脈"]["value"] == 4.85 and spec["快取"]["value"] == "L1 512 KB・L2 4 MB・L3 32 MB"
     temps = rows(section(d, "溫度"))
     head = temps["CPU 溫度（Tctl/Tdie）"]
     assert head["temp"] and head["unit"] == "°C" and head["level"] in ("ok", "warm", "hot") and head["note"]
-    assert "主機板量的 CPU 溫度" in temps and "CCD1（瞬間）" in temps          # CCD 只在詳細資訊出現，附說明
+    assert (head["warm"], head["hot"]) == (80, 90)                             # 畫橫條用
+    ccd = temps["CCD1（瞬間）"]                                                 # CCD 只在詳細資訊出現，附說明
+    assert "主機板量的 CPU 溫度" in temps and "level" not in ccd and ccd["warm"] == head["warm"]   # 借門檻畫，但不分等級
     load = section(d, "負載")
-    assert len(load["bars"]["items"]) == 16 and load["bars"]["max"] == 100
-    table = section(d, "時脈")["table"]
+    assert len(load["bars"]["items"]) == 16 and load["bars"]["max"] == 100 and load["bars"]["dense"]
+    table = section(d, "每個核心")["table"]
     assert [c["label"] for c in table["columns"]] == ["時脈", "實際時脈", "倍頻", "功耗", "VID"]
     assert len(table["rows"]) == 8 and table["rows"][0]["label"] == "核心 1"
 
@@ -72,7 +80,7 @@ def test_gpu_memory_users_only_over_100_mb():
     assert (razer["value"], razer["unit"], razer["note"]) == (114, "MB", "PID 20432") and 0 < razer["share"] < 0.01
     assert users[0]["share"] == max(r["share"] for r in users) <= 1
     none = device_details(tree, normalize(tree), "/gpu-nvidia/0", {}, [{"pid": 1, "name": "x", "bytes": 5}])
-    assert "目前沒有程式超過" in section(none, "顯存被誰佔用")["note"] and "ranking" not in section(none, "顯存被誰佔用")
+    assert "目前沒有程式超過" in section(none, "顯存被誰佔用")["info"] and "ranking" not in section(none, "顯存被誰佔用")
     assert "顯存被誰佔用" not in [s["title"] for s in build("/gpu-nvidia/0")["sections"]]   # 查不到就不列
 
 
@@ -134,6 +142,9 @@ def test_vram_near_full_still_shows():
     snap = normalize(tree)
     card = next(x for x in snap["devices"] if x["id"] == "/gpu-nvidia/0")
     assert next(s for s in card["stats"] if s["key"] == "vram")["value"] == 16303
+    shown = rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
+    assert "已用" in shown and "Windows 統計的已用" not in shown                 # 同一件事只列一個
+    next(s for s in gpu.sensors if s.name == "GPU Memory Used").value = None
     assert "Windows 統計的已用" in rows(section(device_details(tree, snap, "/gpu-nvidia/0", {}), "顯存"))
 
 
@@ -175,18 +186,21 @@ def test_board_shows_bios_fans_with_unplugged_and_voltages():
     spec = rows(section(d, "規格"))
     assert spec["BIOS 版本"]["value"] == "5021" and spec["感測晶片"]["value"] == "Nuvoton NCT6798D"
     fans = {r["label"]: r["cells"] for r in section(d, "風扇")["table"]["rows"]}
-    assert fans["水冷幫浦"] == [0, None, "沒接"] and fans["CPU 風扇"][2] == ""
+    assert fans["水冷幫浦"] == ["沒接", None] and list(fans)[0] == "CPU 風扇"
+    unplugged = [cells[0] == "沒接" for cells in fans.values()]
+    assert unplugged == sorted(unplugged)                                      # 沒接的排最後
     volts = rows(section(d, "電壓"))
     assert volts["+12V"]["value"] == 12.192 and volts["主機板電池"]["note"]
 
 
 def test_memory_lists_slots_including_empty_ones():
-    spec = section(build("/ram"), "規格")
+    d = build("/ram")
+    spec = section(d, "規格")
     assert rows(spec)["總容量"]["value"] == 64 and rows(spec)["Windows 可用"]["value"] < 64
     assert rows(spec)["插了幾條"]["value"] == "2 條（共 4 個插槽）"
-    slots = {r["label"]: r["cells"] for r in spec["table"]["rows"]}
+    slots = {r["label"]: r["cells"] for r in section(d, "插槽")["table"]["rows"]}
     assert slots["DIMM_A1"][0] == "（空）" and slots["DIMM_A2"][:4] == ["A-DATA", "AX4U360032G18I-BWHD3", 32, 3600]
-    assert "沒有溫度感測器" in spec["note"]
+    assert rows(spec)["溫度感測器"]["value"] == "沒有"
 
 
 def test_storage_health_temperatures_and_units():
@@ -195,18 +209,20 @@ def test_storage_health_temperatures_and_units():
     assert spec["韌體版本"]["value"] == "ECFA17.1" and (spec["容量"]["value"], spec["容量"]["unit"]) == (2.0, "TB")
     health = rows(section(d, "健康"))
     assert health["Windows 判斷"]["value"] == "良好" and health["總寫入量"]["unit"] == "TB"
-    assert health["備用空間"]["note"] == "低於 5% 要注意" and health["通電時數"]["note"] == "約 162 天"
+    assert health["備用空間"]["info"] == "低於 5% 要注意" and health["通電時數"]["info"] == "約 162 天"
+    assert "剩餘壽命" in health and "已用壽命" not in health                      # 加起來是 100，只列一個
+    assert "介面" not in spec                                                   # 「NVMe SSD」已經說了
     temps = rows(section(d, "溫度"))
     assert temps["警告溫度"]["value"] == 71 and "level" not in temps["警告溫度"]       # 門檻不是讀數
     hdd = rows(section(build("/hdd/1"), "規格"))
-    assert hdd["類型"]["value"] == "機械硬碟" and "轉速" not in hdd           # 這台 Windows 回報不知道轉速
+    assert hdd["類型"]["value"] == "機械硬碟" and hdd["介面"]["value"] == "SATA" and "轉速" not in hdd           # 這台 Windows 回報不知道轉速
     with_rpm = rows(section(build("/hdd/1", specs={"disks": {"1": {"rpm": 7200}}}), "規格"))
     assert with_rpm["轉速"]["value"] == 7200
 
 
 def test_without_specs_and_unknown_devices():
     d = build("/amdcpu/0", specs={})
-    assert [r["label"] for r in section(d, "規格")["rows"]] == ["型號"]          # 讀不到規格就只剩型號
+    assert "規格" not in [s["title"] for s in d["sections"]]                     # 讀不到規格就不列（型號在標題）
     assert build("/nope") is None
 
 
@@ -219,3 +235,25 @@ def test_unknown_sensors_end_up_in_others():
     other = section(d, "其他讀數")
     assert rows(other)["12V"]["unit"] == "A" and rows(other)["12V"]["measure"] == "power"   # 什麼都有，每行自己帶
     assert "measure" not in other
+
+
+def test_intel_core_temperatures_go_into_the_core_table():
+    """十幾個核心各一行會把溫度那段塞滿：放進每個核心的表，跟時脈同一列（SPEC D43）。"""
+    tree = IntelLaptopDemo(seed=1).read()
+    d = device_details(tree, normalize(tree), "/intelcpu/0", {})
+    table = section(d, "每個核心")["table"]
+    assert table["columns"][0] == {"label": "溫度", "unit": "°C", "temp": True}
+    assert len(table["rows"]) == 14 and all(20 < r["cells"][0] < 110 for r in table["rows"])
+    assert not [x for x in rows(section(d, "溫度")) if x.startswith(("效能核", "節能核"))]
+    assert "其他讀數" not in [s["title"] for s in d["sections"]]
+
+
+def test_dialog_layout_uses_real_section_titles():
+    """前端照段落名稱分左右欄（DetailDialog.tsx 的 RIGHT、WIDE、OTHERS）：後端改名稱，前端要一起改。"""
+    file = paths.APP_ROOT / "frontend" / "src" / "features" / "details" / "DetailDialog.tsx"
+    if not file.is_file():
+        return
+    layout = file.read_text(encoding="utf-8").split("const RIGHT", 1)[1].split("function columns", 1)[0]
+    used = set(re.findall(r'"([^"]+)"', layout))
+    titles = set(re.findall(r'_section\(\s*"([^"]+)"', inspect.getsource(details)))
+    assert used and used <= titles, used - titles

@@ -2,7 +2,7 @@
 // 橫條是「離那個零件的上限多近」（lib/heat.ts），黃區、紅區上下對齊，不同零件可以直接比；點一列看那個硬體的詳細資訊。
 import { CircleCheck, CircuitBoard, Cpu, Droplets, Flame, Gpu, HardDrive, MemoryStick, Thermometer, TriangleAlert, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { HeatBar } from "../../components/HeatBar";
+import { HeatBar, HeatScale } from "../../components/HeatBar";
 import { RowName } from "../../components/RowName";
 import { temp, tempExact } from "../../lib/format";
 import { LEVEL_TEXT, heat, heatVars } from "../../lib/heat";
@@ -68,11 +68,7 @@ function HeatTable({ title, tiles, onPick }: { title: string; tiles: Tile[]; onP
         <tr>
           <th scope="col">{title}</th>
           <th scope="col" className="n">現在</th>
-          <th scope="col" className="pe-0">
-            <span className="grid grid-cols-[var(--warm-at)_1fr_1fr] text-center">
-              <span>正常</span><span className="text-warm">偏高</span><span className="text-hot">過熱</span>
-            </span>
-          </th>
+          <th scope="col" className="pe-0"><HeatScale /></th>
           <th scope="col" className="n" title="HWGlance 開啟以來的最高溫，橫條上用一條細線標出來">
             <span aria-hidden className="mr-1 inline-block h-2.5 w-0.5 bg-fg-subtle align-middle" />最高
           </th>

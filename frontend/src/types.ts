@@ -255,16 +255,19 @@ export interface DetailRow {
   label: string;
   value: number | string | null;
   unit?: string;
-  note?: string; // 一句說明
+  note?: string; // 解釋名詞的一句話，按「說明」才顯示
+  info?: string; // 這一台的事實（約 162 天、低於 5% 要注意），一直顯示
   temp?: boolean; // 溫度：值是 °C，顯示時照設定換 °F
   level?: Level;
+  warm?: number; // 偏高、過熱的門檻（畫橫條用）；有門檻沒有 level 的不分等級（CCD 瞬間值）
+  hot?: number;
   min?: number | null;
   max?: number | null;
   measure?: Measure; // 只有「其他讀數」的行會帶（那一段什麼都有）
 }
 
 export interface DetailTable {
-  columns: { label: string; unit?: string }[];
+  columns: { label: string; unit?: string; temp?: boolean }[]; // temp：這一欄是 °C，顯示時照設定換
   rows: { label: string; cells: (number | string | null)[] }[];
 }
 
@@ -272,6 +275,7 @@ export interface DetailBars {
   label: string;
   unit: string;
   max: number;
+  dense?: boolean; // 名稱只是編號（各執行緒）：排成一排直條
   items: { label: string; value: number | null }[];
 }
 
@@ -361,7 +365,9 @@ export interface CloseResult {
 
 export interface DetailSection {
   title: string;
-  note?: string;
+  note?: string; // 同 DetailRow 的 note、info
+  info?: string;
+  facts?: boolean; // 不會變的規格：排成標題下面的一條
   measure?: Measure;
   rows?: DetailRow[];
   table?: DetailTable;
