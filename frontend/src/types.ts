@@ -149,6 +149,21 @@ export interface DiskIoAmounts {
   activeMinutes: number;
 }
 
+export interface DiskIoProcess extends DiskIoAmounts {
+  key: string;
+  name: string;
+  exe: string;
+  pid: number;
+  idleShare: number;
+  level: DiskIoLevel;
+  flags: ('sustained' | 'idle' | 'known' | 'ignored' | 'system')[];
+  known: { title: string; date: string; advice: string } | null;
+  reasons: string[]; // 沒什麼好說的是空的
+  steady?: number; // 最近 1 小時的持續寫入量（每分鐘中位數 × 60）；今天／7 天的排行沒有
+  category?: DiskIoCategory | null;
+  count?: number; // 1 小時的排行：幾個同名的程序合成這一列（只有一個就沒有）
+}
+
 export interface DiskIoStatus {
   state: 'ok' | 'collecting' | 'unavailable';
   collectedMinutes: number;
@@ -177,7 +192,7 @@ export interface DiskIoStatus {
     reasons: string[];
     // 這顆 SSD 符合的狀況；level 'ok' 的只是說明（短時間爆量），不算警示
     situations: { kind: DiskIoSituationKind; title: string; level: DiskIoLevel }[];
-    // 有注意／警告或狀況時才有：最近 1 小時寫最多的程式（同名程序合計；分不出寫到哪顆硬碟）
+    // 有注意／警告或狀況時才有：最近 1 小時寫最多的程式（給通知文字用，畫面看「誰在寫」）
     writers: { name: string; exe: string; write: number; activeMinutes: number }[];
   }[];
   // 今天同一個程式好幾次短時間大量寫入、間隔差不多（排程的備份、同步）
@@ -194,19 +209,8 @@ export interface DiskIoStatus {
     category: DiskIoCategory | null;
   }[];
   processSource: 'disk' | 'logical'; // 程式的量：真的寫進硬碟／含管線與快取
-  processes: (DiskIoAmounts & {
-    key: string;
-    name: string;
-    exe: string;
-    pid: number;
-    idleShare: number;
-    level: DiskIoLevel;
-    flags: ('sustained' | 'idle' | 'known' | 'ignored' | 'system')[];
-    known: { title: string; date: string; advice: string } | null;
-    reasons: string[];
-    steady?: number; // 最近 1 小時的持續寫入量（每分鐘中位數 × 60）；今天／7 天的排行沒有
-    category?: DiskIoCategory | null;
-  })[];
+  processes: DiskIoProcess[];
+  flagged?: DiskIoProcess[]; // 要注意的程式（照最近 1 小時判斷，跟選的時間範圍無關）；舊版本體沒有
   alerts: {
     time: number;
     kind: 'disk' | 'process' | 'periodic';

@@ -192,3 +192,27 @@ def test_svchost_name_shows_service():
     assert process_name(500, table, 1, info, services) == "svchost（Windows Update）"
     assert process_name(501, table, 1, info, services) == "svchost（Foo Service 等 2 個服務）"
     assert process_name(500, table, 1, info) == "svchost"
+
+
+def test_same_name_programs_become_one_row_and_flagged_ones_show_in_every_range():
+    # SPEC D44：Chrome、Discord 有好幾個程序，排行合成一列；要注意的程式不管選哪個時間範圍都拿得到
+    tracker = Tracker(NOW)
+    programs = {
+        ProcessReading(930, 1, "chat.exe", 0, 0): lambda s: 3 * MB,
+        ProcessReading(931, 1, "chat.exe", 0, 0): lambda s: 0.5 * MB,
+        ProcessReading(932, 1, "idle.exe", 0, 0): lambda s: 100,
+        ProcessReading(933, 1, "steam.exe", 0, 0): window(600, 900, 10 * MB),
+    }
+    at = run(tracker, programs)
+    views, recent = tracker.reports(at, DiskIoSettings())
+    assert len(recent) == 4                                                      # 通知照舊一個程序一個程序判斷
+    rows = {row["name"]: row for row in views["1h"]["processes"]}
+    chat = rows["chat"]
+    assert chat["count"] == 2 and chat["write"] == pytest.approx(3.5 * MB * 3600, rel=0.01)
+    assert chat["activeMinutes"] == 60 and chat["level"] == "hot" and chat["key"] == "930:1"
+    assert "count" not in rows["steam"] and rows["idle"]["reasons"] == []         # 沒什麼好說的就不說
+    for span in ("1h", "today", "7d"):
+        assert [row["key"] for row in views[span]["flagged"]] == ["930:1"]
+    assert next(row for row in views["7d"]["processes"] if row["exe"] == "steam.exe")["category"] == "install"
+    quiet = tracker.reports(at, DiskIoSettings(ignore=("chat.exe",)))[0]["1h"]
+    assert quiet["flagged"] == [] and "ignored" in quiet["processes"][0]["flags"]

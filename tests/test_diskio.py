@@ -226,7 +226,10 @@ def test_pid_reuse_counter_reset_and_grouping():
     for step, created, written in ((0, 1, 75), (1, 1, 95), (2, 2, 1_000_000), (3, 2, 1), (4, 2, 71)):
         at = NOW + step * 10
         tracker.add_processes(at, [replace(WRITER, created=created, write=written)], False)
-    assert [(p["key"], p["write"]) for p in report(tracker, at)["processes"]] == [("900:2", 70), ("900:1", 20)]
+    recent = tracker.reports(at, DiskIoSettings())[1]
+    assert sorted((p["key"], p["write"]) for p in recent) == [("900:1", 20), ("900:2", 70)]
+    merged, = report(tracker, at)["processes"]                       # 畫面上同名的合成一列
+    assert (merged["key"], merged["write"], merged["count"]) == ("900:2", 90, 2)
     for span in ("today", "7d"):
         row, = report(tracker, at, span=span)["processes"]
         assert (row["key"], row["write"]) == ("writer.exe", 90)

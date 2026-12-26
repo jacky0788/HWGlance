@@ -231,6 +231,19 @@ body {
   }
 }
 
+/* 硬碟讀寫頁：硬碟表與「誰在寫」上下排，視窗放到最大才並排 */
+.io-cols {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 100rem) {
+  .io-cols:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
 /* 弧形儀表（components/TempGauge.tsx）：數字在 SVG 裡用 viewBox 單位，這裡只管顏色與動畫 */
 .gauge-track {
   fill: none;

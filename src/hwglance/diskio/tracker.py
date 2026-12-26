@@ -124,8 +124,8 @@ def lifetime(disk: DiskReading, tbw: float | None, days: list[dict]) -> dict:
 
 def empty_status() -> dict:
     return {"state": "unavailable", "collectedMinutes": 0, "updated": None, "level": "ok",
-            "notes": ["還沒有硬碟讀寫速度資料。"], "disks": [], "processes": [], "patterns": [], "alerts": [],
-            "processSource": "logical"}
+            "notes": ["還沒有硬碟讀寫速度資料。"], "disks": [], "processes": [], "flagged": [], "patterns": [],
+            "alerts": [], "processSource": "logical"}
 
 
 class Tracker:
@@ -296,11 +296,15 @@ class Tracker:
         self._record_bursts(today, first, ceil(now / 60) - 1)
         patterns = self._patterns(today, settings, names, recent)
         top_level = max((row["level"] for row in disks + recent + patterns), key=LEVEL.get, default="ok")
+        merged = merge_rows(recent)
         common = {"state": state, "collectedMinutes": collected, "updated": now, "notes": notes,
                   "level": top_level if LEVEL[top_level] else "ok", "disks": disks, "patterns": patterns,
+                  # 要注意的程式：每個時間範圍都一樣，切到 7 天也不會因為排在後面就看不到
+                  "flagged": sorted((row for row in merged if LEVEL[row["level"]]),
+                                    key=lambda row: (-LEVEL[row["level"]], *rank(row))),
                   "alerts": list(self.days.get(today, {}).get("alerts", [])), "processSource": self.process_source}
         grouped = {p.group: row for p, row in self._strongest(recent)}
-        rows = {"1h": recent, "today": self._daily_processes(today, 1, grouped, settings),
+        rows = {"1h": merged, "today": self._daily_processes(today, 1, grouped, settings),
                 "7d": self._daily_processes(today, 7, grouped, settings)}
         return {span: {**common, "processes": sorted(rows[span], key=rank)[:30]} for span in RANGES}, recent
 
@@ -422,9 +426,7 @@ class Tracker:
             elif idle_text:
                 reasons.append("電腦閒置時也在寫。")
             if p.system:
-                reasons = ["Windows 的快取與對應檔寫回可能記在系統程式名下。"]
-            elif not reasons:
-                reasons.append("目前沒有持續大量寫入的警示。")
+                reasons = ["Windows 的快取與對應檔寫回會記在系統程式名下，看不出原本是哪個程式在寫。"]
             out.append({"key": f"{p.pid}:{p.created}", "name": name, "exe": p.exe, "pid": p.pid,
                         **totals(read, write, active), "steady": round(held), "category": category,
                         "idleShare": idle_share, "level": level, "flags": flags,
@@ -495,7 +497,8 @@ class Tracker:
             out.append({"key": key, "name": recent.get("name") or describe_process(exe, None, pid),
                         "exe": exe, "pid": recent.get("pid", pid), **totals(read, write, active),
                         "idleShare": recent.get("idleShare", 0), "level": recent.get("level", "ok"),
-                        "flags": flags, "known": KNOWN.get(key), "reasons": recent.get("reasons", [])})
+                        "flags": flags, "known": KNOWN.get(key), "reasons": recent.get("reasons", []),
+                        "category": None if system else recent.get("category") or kind_of(exe)})
         return out
 
     def alerts(self, now: float, settings: DiskIoSettings, disks: list[dict], processes: list[dict],
@@ -592,6 +595,23 @@ def merge_writers(recent: list[dict], services: dict[int, tuple[str, ...]]) -> l
         item["activeMinutes"] = max(item["activeMinutes"], row["activeMinutes"])
         item["services"] = tuple(dict.fromkeys(item["services"] + services.get(row["pid"], ())))
     return list(merged.values())
+
+
+def merge_rows(recent: list[dict]) -> list[dict]:
+    """「誰在寫」1 小時的排行：同名的程序合成一列（Chrome、Discord 有好幾個），今天、7 天本來就照執行檔合計。
+    量相加、分鐘數取最多的那個，等級與說明用最嚴重（再來是寫最多）的那個程序。"""
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for row in recent:
+        groups[row["name"]].append(row)
+    out = []
+    for rows in groups.values():
+        lead = min(rows, key=lambda row: (-LEVEL[row["level"]], *rank(row)))
+        if len(rows) > 1:
+            lead = {**lead, **{field: sum(row[field] for row in rows) for field in ("read", "write", "steady")},
+                    "activeMinutes": max(row["activeMinutes"] for row in rows), "count": len(rows),
+                    "flags": list(dict.fromkeys(flag for row in rows for flag in row["flags"]))}
+        out.append(lead)
+    return out
 
 
 def hour_text(found: dict, write: float, active: int, idle_active: int, memory_load: float | None) -> str:

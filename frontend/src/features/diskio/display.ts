@@ -1,5 +1,5 @@
 import { number } from "../../lib/format";
-import type { DiskIoStatus } from "../../types";
+import type { DiskIoProcess, DiskIoStatus } from "../../types";
 
 export type Disk = DiskIoStatus["disks"][number];
 
@@ -10,7 +10,6 @@ export const DISK_IO_LEVEL = {
   collecting: { label: "收集中", style: "level-none" },
 };
 
-export const tagClass = "rounded-md bg-surface-2 px-1.5 py-0.5";
 export const ignoreButton = "shrink-0 rounded-lg border border-line px-2 py-1 text-xs text-fg-muted hover:border-line-strong hover:text-fg cursor-pointer disabled:opacity-50";
 
 // 短時間大量寫入的程式屬於哪種工作（後端 situations.kind_of）
@@ -36,6 +35,18 @@ export function ioAmount(value: number | null, rate = false): string {
   if (value >= 1e6) return `${short(value / 1e6)} MB${suffix}`;
   if (value >= 1e3) return `${short(value / 1e3)} KB${suffix}`;
   return `${number(value)} B${suffix}`;
+}
+
+/** 後端給的原因；同名的好幾個程序合成一列時，原因說的是寫最多的那個 */
+export function reasonOf(row: DiskIoProcess): string {
+  const text = row.reasons.join("");
+  return text && row.count ? `寫最多的那個程序：${text}` : text;
+}
+
+/** 寫了幾分鐘：2 小時以上換成小時（7 天的合計會到上千分鐘） */
+export function minutes(value: number): string {
+  if (!value) return "—";
+  return value < 120 ? `${value} 分鐘` : `${short(value / 60)} 小時`;
 }
 
 export const ranges = [

@@ -11,10 +11,11 @@ interface Props {
   title: string;
   sub?: string;
   onOpen?: () => void;
+  action?: ReactNode; // 標題列右邊的控制項（硬碟讀寫頁的時間範圍）
   children: ReactNode;
 }
 
-export function Card({ kind, icon: Icon, title, sub, onOpen, children }: Props) {
+export function Card({ kind, icon: Icon, title, sub, onOpen, action, children }: Props) {
   return (
     <section onClick={onOpen}
       className={`kind-${kind} flex flex-col rounded-xl border border-line bg-surface overflow-hidden min-w-0 ${onOpen ? "cursor-pointer hover:border-line-strong transition-colors" : ""}`}>
@@ -30,6 +31,7 @@ export function Card({ kind, icon: Icon, title, sub, onOpen, children }: Props) 
             詳細<ChevronRight className="size-3.5" aria-hidden />
           </button>
         ) : null}
+        {action ? <span className="ml-auto shrink-0">{action}</span> : null}
       </header>
       <div className="flex flex-1 flex-col px-3.5 py-2.5 min-w-0">{children}</div>
     </section>

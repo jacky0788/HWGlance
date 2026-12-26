@@ -1,7 +1,8 @@
 // 詳細資訊視窗裡的一段：標題＋內容（溫度表、一般讀數、長條、排行、表格）。排版規則（SPEC D43）：
 // 一個讀數一行；解釋名詞的話（note）收起來，按視窗右上角的「說明」才展開，滑過名稱也看得到；數字用一般字色，只有溫度照等級上色。
-import { createContext, useContext } from "react";
+import { useContext } from "react";
 import type { ReactNode } from "react";
+import { Explain, Name, hinted } from "../../components/Explain";
 import { HeatBar, HeatScale } from "../../components/HeatBar";
 import { Meter } from "../../components/Meter";
 import { number, temp, tempExact } from "../../lib/format";
@@ -11,25 +12,8 @@ import { useUnit } from "../../lib/prefs";
 import type { DetailBars, DetailRanking, DetailRow, DetailSection, DetailTable, Unit } from "../../types";
 import { RankingItem } from "./RankingItem";
 
-/** 要不要展開說明（視窗標題列的開關） */
-export const Explain = createContext(false);
-
 const value = "num text-sm font-semibold whitespace-nowrap";
 const small = "text-xs text-fg-subtle";
-
-// 名稱：有說明的加一條虛線底線（滑過看得到），展開時說明寫在下一行
-function Name({ label, note, info }: { label: string; note?: string; info?: string }) {
-  const open = useContext(Explain);
-  return (
-    <>
-      <span title={note} className={note && !open ? "cursor-help underline decoration-dotted decoration-line-strong underline-offset-4" : ""}>
-        {label}
-      </span>
-      {info ? <span className={`ml-2 ${small}`}>{info}</span> : null}
-      {note && open ? <span className={`block ${small}`}>{note}</span> : null}
-    </>
-  );
-}
 
 function shown(row: DetailRow, unit: Unit): string {
   if (typeof row.value !== "number") return row.value ?? "—";
@@ -259,7 +243,7 @@ export function Section({ section }: { section: DetailSection }) {
     <section className="min-w-0">
       <h3 className="m-0 mb-1 flex items-center gap-1.5 border-b border-line-strong pb-1 text-sm font-semibold">
         {Icon ? <Icon className="size-4 shrink-0 text-fg-subtle" aria-hidden /> : null}
-        <span title={section.note} className={section.note && !open ? "cursor-help underline decoration-dotted decoration-line-strong underline-offset-4" : ""}>
+        <span title={section.note} className={section.note && !open ? hinted : ""}>
           {section.title}
         </span>
         {total ? <span className={`ml-auto shrink-0 num font-normal ${small}`}>共 {number(total.value)} {total.unit}</span> : null}

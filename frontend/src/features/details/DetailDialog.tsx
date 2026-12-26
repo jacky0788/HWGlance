@@ -1,12 +1,13 @@
 // 點溫度總覽或硬碟的一列、任何一張卡片跳出的「詳細資訊」：規格＋所有讀數，開著時跟著快照一起更新。
 // 內容由後端 src/hwglance/sensors/details.py 整理好（GET /api/device?id=），這裡只負責排版：
 // 規格是標題下面的一條，其他分兩欄（窄的時候一欄），欄位多的表格在最下面佔滿整排。每一段的內容在 DetailSection.tsx。
-import { CircuitBoard, Cpu, Droplets, EthernetPort, Gpu, HardDrive, Info, MemoryStick, Thermometer, X, Zap } from "lucide-react";
+import { CircuitBoard, Cpu, Droplets, EthernetPort, Gpu, HardDrive, MemoryStick, Thermometer, X, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Explain, ExplainButton } from "../../components/Explain";
 import { api, errorMessage } from "../../lib/api";
 import type { DetailSection, Device, DeviceDetail, Kind } from "../../types";
-import { Explain, Facts, Section } from "./DetailSection";
+import { Facts, Section } from "./DetailSection";
 
 const ICONS: Record<Kind, LucideIcon> = {
   cpu: Cpu, gpu: Gpu, board: CircuitBoard, cooler: Droplets, memory: MemoryStick, storage: HardDrive, network: EthernetPort, psu: Zap,
@@ -127,11 +128,7 @@ export function DetailDialog({ deviceId, device, interval, onClose }: {
           {sub && !title.includes(sub) ? <span className="shrink-0 text-xs text-fg-muted">{sub}</span> : null}
           <span className="flex-1" />
           {notes ? (
-            <button type="button" aria-pressed={explain} onClick={() => setExplain(!explain)}
-              title="每個名詞是什麼意思（滑過有虛線的名稱也看得到）"
-              className={`shrink-0 flex items-center gap-1 rounded-lg px-2 py-1 text-xs cursor-pointer hover:text-fg ${explain ? "bg-surface-2 text-fg" : "text-fg-muted"}`}>
-              <Info className="size-3.5" aria-hidden />說明
-            </button>
+            <ExplainButton open={explain} onToggle={() => setExplain(!explain)} />
           ) : null}
           <button type="button" onClick={onClose} aria-label="關閉"
             className="shrink-0 rounded-lg p-1.5 text-fg-muted hover:bg-surface-2 hover:text-fg cursor-pointer">

@@ -1,8 +1,11 @@
-import { OtherDriveActivity, SsdActivity } from "../features/diskio/DriveActivity";
-import { Patterns } from "../features/diskio/Patterns";
-import { ProcessRanking } from "../features/diskio/ProcessRanking";
+// 硬碟讀寫頁（SPEC D37、D44）：一句結論與要注意的事 → 每顆硬碟寫了多少、SSD 壽命 → 誰在寫。視窗很寬時後兩塊並排。
+import { useState } from "react";
+import { Explain } from "../components/Explain";
+import { DriveTable } from "../features/diskio/DriveTable";
+import { useIgnoreToggle } from "../features/diskio/useIgnoreToggle";
+import { Verdict } from "../features/diskio/Verdict";
+import { WriterTable } from "../features/diskio/WriterTable";
 import { Notes } from "../features/status/StatusBar";
-import { clockTime } from "../lib/format";
 import type { DiskIoRange, DiskIoStatus } from "../types";
 
 export function DiskIo({ status, range, onRange, ranked, error, ignored, onSaved }: {
@@ -14,28 +17,24 @@ export function DiskIo({ status, range, onRange, ranked, error, ignored, onSaved
   ignored: string[] | null;
   onSaved: (ignore: string[]) => void;
 }) {
+  const [explain, setExplain] = useState(false);
+  const ignore = useIgnoreToggle(ignored, onSaved);
   return (
-    <main className="flex-1 space-y-4 px-5 py-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="m-0 text-sm font-semibold">硬碟讀寫</h2>
-        {status?.updated != null ? <span className="text-xs text-fg-subtle num">最後更新 {clockTime(status.updated)}</span> : null}
-      </header>
-      {status ? (
-        <>
-          <Notes notes={status.notes} offline={error} />
-          {status.state === "collecting" ? (
-            <p className="m-0 text-sm text-fg-muted">收集中（{status.collectedMinutes}/60 分鐘），滿 60 分鐘後會判斷是否持續寫入。</p>
-          ) : null}
-          <div className="cards-2">
-            {status.disks.filter((disk) => disk.ssd).map((disk) => <SsdActivity key={disk.id} disk={disk} updated={status.updated} />)}
-          </div>
-          <Patterns rows={status.patterns ?? []} ignored={ignored} onSaved={onSaved} />
-          <OtherDriveActivity disks={status.disks.filter((disk) => !disk.ssd)} range={range} />
-        </>
-      ) : (
-        <p className="m-0 text-sm text-fg-muted" role="status">{error ?? "正在讀取硬碟資料…"}</p>
-      )}
-      <ProcessRanking rows={status?.processes ?? []} source={status?.processSource} range={range} onRange={onRange} ignored={ignored} onSaved={onSaved} pending={!ranked} error={error} />
+    <main className="flex flex-1 flex-col gap-3 px-5 py-4">
+      <Explain value={explain}>
+        {status ? (
+          <>
+            <Notes notes={status.notes} offline={error} />
+            <Verdict status={status} ignore={ignore} explain={explain} onExplain={() => setExplain(!explain)} />
+          </>
+        ) : (
+          <p className="m-0 text-sm text-fg-muted" role="status">{error ?? "正在讀取硬碟資料…"}</p>
+        )}
+        <div className="io-cols">
+          {status ? <DriveTable disks={status.disks} updated={status.updated} /> : null}
+          <WriterTable status={status} range={range} onRange={onRange} pending={!ranked} error={error} ignore={ignore} />
+        </div>
+      </Explain>
     </main>
   );
 }
